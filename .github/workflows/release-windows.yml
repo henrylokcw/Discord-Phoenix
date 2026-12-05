@@ -83,8 +83,9 @@ jobs:
           ## Discord (Phoenix) $tag
 
           ### Changes
-          - **Removed Rencord Plugin System:** Stripped the Rencord plugin system and Rencord Plugins tab while keeping custom CSS Themes and QuickCSS intact.
-          - **Full Discord (Phoenix) UI Rebrand:** Rebranded Settings → About, the Settings sidebar, updater/release links (``henrylokcw/Discord-Phoenix``), and all remaining user-facing UI strings to **Discord (Phoenix)**.
+          - **App Links & Browser Invite Handoff:** Opening a Discord invite link (``discord.gg/...``, ``discord.com/invite/...``, or ``discord://-/invite/...``) in your browser now surfaces Discord (Phoenix) and pops up a native server invite preview modal with **Accept Invite** (or **Go to Server** if already joined).
+          - **``discord://`` Protocol Handler:** Automatically registers ``discord://`` links to Discord (Phoenix) (configurable under **Settings → System → Open discord:// links in Discord (Phoenix)**) and forwards links to an already-running instance without restarting it.
+          - **Channel & Message Deep Links:** ``discord://-/channels/...`` links jump straight to the target server, channel, and message.
 
           ### Download
           - Run ``discord-phoenix.exe`` directly (Windows 10/11 x64, no admin required).

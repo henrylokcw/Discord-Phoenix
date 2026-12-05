@@ -13,6 +13,7 @@ mod camera;
 mod golive;
 mod audio;
 mod backend;
+mod deeplink;
 mod demo;
 mod diagnostics;
 mod emoji;
@@ -82,6 +83,19 @@ fn main() -> eframe::Result<()> {
     diagnostics::init();
     #[cfg(target_os = "linux")]
     linux::init();
+    // If launched via a `discord://` or Discord invite URL while another
+    // Discord (Phoenix) window is already running, hand the link to it and exit
+    // instead of closing the existing window.
+    let initial_link = match deeplink::extract_from_args() {
+        Some((raw, link)) => {
+            if deeplink::forward_to_running(&raw) {
+                log::info!("deeplink: forwarded {raw} to running Discord (Phoenix) instance");
+                return Ok(());
+            }
+            Some(link)
+        }
+        None => None,
+    };
     diagnostics::close_other_instances();
     diagnostics::idle::start();
     let demo = std::env::args().any(|a| a == "--demo");
@@ -111,7 +125,7 @@ fn main() -> eframe::Result<()> {
         Box::new(move |cc| {
             #[cfg(target_os = "linux")]
             linux::keep_x_errors_apart(cc);
-            Ok(Box::new(app::RustCord::new(cc, demo, backend, launch)))
+            Ok(Box::new(app::RustCord::new(cc, demo, backend, launch, initial_link)))
         }),
     );
     // No icon left behind in the notification area.

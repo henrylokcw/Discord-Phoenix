@@ -1034,6 +1034,18 @@ impl Http {
         id_field(&v["id"]).ok_or_else(|| anyhow!("Discord didn't say which server it made"))
     }
 
+    /// Look up an invite's server/channel preview and member counts without joining.
+    pub async fn get_invite(&self, code: &str) -> Result<Value> {
+        let lookup = format!("/invites/{code}?with_counts=true&with_expiration=true&with_permissions=true");
+        match self.request(Method::GET, &lookup, None).await {
+            Ok(v) => Ok(v),
+            Err(e) if e.downcast_ref::<ApiError>().is_some_and(|a| a.status == 404) => {
+                Err(anyhow!("The invite is invalid or has expired."))
+            }
+            Err(e) => Err(e),
+        }
+    }
+
     /// "Join a Server": look the invite up, then accept it the way Discord's
     /// client does (gateway `session` in the body, "Join Guild" as the
     /// context). `input` is what was typed; Discord sends it along. Returns

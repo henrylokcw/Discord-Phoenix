@@ -1,10 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=RustCord
+Name=Discord (Phoenix)
 GenericName=Discord Client
 Comment=A lightweight, native Discord client
-Exec=rustcord
+Exec=discord-phoenix %u
 Icon=rustcord
 Terminal=false
 Categories=Network;InstantMessaging;Chat;
-StartupWMClass=rustcord
+MimeType=x-scheme-handler/discord;
+StartupWMClass=discord-phoenix

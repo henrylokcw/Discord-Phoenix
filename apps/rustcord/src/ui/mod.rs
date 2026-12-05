@@ -40,6 +40,7 @@ pub mod voice_menu;
 pub mod soundboard;
 pub mod badges;
 pub mod invite;
+pub mod invite_popup;
 mod store;
 pub mod switch_accounts;
 pub mod moderation;
@@ -450,6 +451,7 @@ impl RustCord {
         self.sticker_popout_ui(ctx);
         self.server_dialog_ui(ctx);
         self.add_server_ui(ctx);
+        self.invite_popup_ui(ctx);
         self.badges_ui(ctx);
         self.fetch_wanted_badges();
         self.fetch_wanted_registry();

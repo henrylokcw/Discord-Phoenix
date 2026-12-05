@@ -319,6 +319,7 @@ impl RustCord {
             (Ok(guild), _) => {
                 log::info!("add server: {} {guild}", if matches!(request, AddServerRequest::Create(_)) { "created" } else { "joined" });
                 self.add_server = None;
+                self.invite_popup = None;
                 if self.store.guilds.contains_key(&guild) {
                     self.select_guild(Some(guild));
                 } else {
@@ -343,6 +344,9 @@ impl RustCord {
                 if let Some(a) = self.add_server.as_mut() {
                     a.busy = false;
                     a.error = Some(e);
+                } else if let Some(p) = self.invite_popup.as_mut() {
+                    p.joining = false;
+                    p.error = Some(e);
                 } else {
                     self.toast(e, true);
                 }

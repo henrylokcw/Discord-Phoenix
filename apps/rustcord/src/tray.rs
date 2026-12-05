@@ -31,7 +31,7 @@ pub enum TrayAction {
 }
 
 #[cfg(windows)]
-pub use win::{ask_others_to_quit, from_tray, is_foreground, notify, others_running, remove, round_corners, set_badge, set_window_icons, start, system_animations, system_high_contrast, system_light_theme, take_keyboard_focus, to_tray};
+pub use win::{ask_others_to_quit, bring_to_front, from_tray, is_foreground, notify, others_running, remove, round_corners, set_badge, set_window_icons, start, system_animations, system_high_contrast, system_light_theme, take_keyboard_focus, to_tray};
 #[cfg(target_os = "linux")]
 pub use linux::{remove, start};
 
@@ -47,6 +47,8 @@ pub fn round_corners(_: isize) {}
 pub fn to_tray(_: isize) {}
 #[cfg(not(windows))]
 pub fn from_tray(_: isize) {}
+#[cfg(not(windows))]
+pub fn bring_to_front(_: isize) {}
 #[cfg(not(windows))]
 pub fn is_foreground(_: isize) -> Option<bool> {
     None
@@ -545,6 +547,27 @@ mod win {
             ShowWindow(h, SW_HIDE);
             SetWindowLongW(h, GWL_EXSTYLE, EX_STYLE.load(Ordering::Relaxed) as i32);
             ShowWindow(h, SW_RESTORE);
+        }
+    }
+
+    /// Pop `hwnd` above the browser / other apps (e.g. when opening an invite
+    /// link from a web browser). Uses restore + temporary TOPMOST pulse +
+    /// BringWindowToTop + SetForegroundWindow so Windows reliably surfaces it.
+    pub fn bring_to_front(hwnd: isize) {
+        if hwnd == 0 {
+            return;
+        }
+        unsafe {
+            let h = hwnd as HWND;
+            if IsIconic(h) != 0 {
+                ShowWindow(h, SW_RESTORE);
+            } else {
+                ShowWindow(h, SW_SHOW);
+            }
+            SetWindowPos(h, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+            SetWindowPos(h, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
+            BringWindowToTop(h);
+            SetForegroundWindow(h);
         }
     }
 

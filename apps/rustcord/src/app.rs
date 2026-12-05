@@ -364,6 +364,10 @@ pub struct RustCord {
     pub server_dialog: Option<crate::features::ServerDialog>,
     /// Discord's "Add a Server" dialog (create one or join by invite), while open.
     pub add_server: Option<crate::ui::add_server::AddServer>,
+    /// Incoming server invite popup (opened from a browser / `discord://` app link).
+    pub invite_popup: Option<crate::ui::invite_popup::InvitePopup>,
+    /// An app link received while still logging in; handled as soon as READY arrives.
+    pub pending_deep_link: Option<crate::deeplink::DeepLink>,
     /// A server just created or joined: opened once the gateway delivers it.
     pub open_when_joined: Option<Id>,
     /// This gateway session's ID (READY), which Discord's client sends when
@@ -550,7 +554,13 @@ pub fn now_ms() -> u64 {
 }
 
 impl RustCord {
-    pub fn new(cc: &eframe::CreationContext, demo: bool, backend: Backend, launch: Launch) -> Self {
+    pub fn new(
+        cc: &eframe::CreationContext,
+        demo: bool,
+        backend: Backend,
+        launch: Launch,
+        initial_link: Option<crate::deeplink::DeepLink>,
+    ) -> Self {
         backend.attach(cc.egui_ctx.clone());
         egui_extras::install_image_loaders(&cc.egui_ctx);
         crate::net_images::NetImages::install(&cc.egui_ctx);
@@ -573,6 +583,9 @@ impl RustCord {
         crate::emoji::set_skin_tone(prefs.skin_tone);
         crate::features::apply_zoom(&cc.egui_ctx, prefs.zoom);
         crate::features::apply_prefs(&prefs);
+        if prefs.register_discord_links && !demo {
+            let _ = crate::deeplink::register_protocol();
+        }
         let Launch { accounts, session } = launch;
         let nav = crate::features::load_nav(crate::features::nav_file(session.as_ref().map(|(id, _)| *id)).as_deref());
         let tray = crate::tray::start(cc.egui_ctx.clone());
@@ -712,6 +725,8 @@ impl RustCord {
             guild_dialog: None,
             server_dialog: None,
             add_server: None,
+            invite_popup: None,
+            pending_deep_link: initial_link,
             open_when_joined: None,
             gateway_session: None,
             invite: None,
@@ -986,7 +1001,7 @@ impl RustCord {
     }
 
     /// Bring the window back from the notification area (or up from the
-    /// taskbar, if it was only minimized).
+    /// taskbar / behind a browser window).
     fn show_window(&mut self, ctx: &egui::Context) {
         if cfg!(windows) && self.window_hidden {
             crate::tray::from_tray(self.hwnd);
@@ -999,8 +1014,32 @@ impl RustCord {
             ctx.send_viewport_cmd(egui::ViewportCommand::Visible(true));
             ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
         }
+        crate::tray::bring_to_front(self.hwnd);
         ctx.send_viewport_cmd(egui::ViewportCommand::Focus);
         self.window_hidden = false;
+    }
+
+    /// Surface the window and act on an incoming Discord app link (invite or channel).
+    pub fn handle_deep_link(&mut self, ctx: &egui::Context, link: crate::deeplink::DeepLink) {
+        self.show_window(ctx);
+        if self.screen != Screen::Main {
+            self.pending_deep_link = Some(link);
+            return;
+        }
+        match link {
+            crate::deeplink::DeepLink::Invite { code, input } => {
+                self.settings_open = false;
+                self.open_invite_popup(code, input);
+            }
+            crate::deeplink::DeepLink::Channel { guild, channel, message } => {
+                self.settings_open = false;
+                self.select_guild(guild);
+                self.select_channel(Some(channel));
+                if let Some(mid) = message {
+                    self.jump_to_message(channel, mid, 0);
+                }
+            }
+        }
     }
 
     /// Keep where the window is for the next start (on exit).
@@ -1158,6 +1197,7 @@ impl RustCord {
         self.server_menu = None;
         self.server_dialog = None;
         self.add_server = None;
+        self.invite_popup = None;
         self.open_when_joined = None;
         self.gateway_session = None;
         self.invite = None;
@@ -1398,6 +1438,11 @@ impl RustCord {
                 }
             }
             Event::AddServer { request, result, captcha } => self.add_server_done(request, result, captcha),
+            Event::DeepLink(link) => {
+                let ctx = self.ctx.clone();
+                self.handle_deep_link(&ctx, link);
+            }
+            Event::InvitePreview { code, result } => self.invite_preview_done(code, result),
             Event::SpotifyPlayer(result) => self.spotify_player_answer(result),
             Event::SpotifyMyPlaylists(result) => self.spotify_playlists_answer(result),
             Event::SpotifyFailed(e) => {
@@ -1708,6 +1753,10 @@ impl RustCord {
                 } else if let Some(c) = self.current_channel {
                     // New session after a reconnect: subscriptions are gone.
                     self.subscribe_members(c);
+                }
+                if let Some(link) = self.pending_deep_link.take() {
+                    let ctx = self.ctx.clone();
+                    self.handle_deep_link(&ctx, link);
                 }
                 // (So is the one for the server of the call you're in.)
                 if let Some(guild) = self.voice.as_ref().and_then(|v| v.guild) {
@@ -3601,6 +3650,9 @@ impl RustCord {
                 if prompt.server.is_some() {
                     if let Some(a) = self.add_server.as_mut() {
                         a.busy = false;
+                    }
+                    if let Some(p) = self.invite_popup.as_mut() {
+                        p.joining = false;
                     }
                 } else {
                     self.send_failed(prompt.msg.channel_id, &prompt.msg.nonce);

@@ -1029,6 +1029,17 @@ pub async fn run(mut rx: UnboundedReceiver<Command>, em: Emitter) {
                 em.emit(Event::SpotifyPlayer(Ok((Some(player.clone()), Vec::new()))));
             }
             Command::AddServer { request, .. } => em.emit(Event::AddServer { request, result: Err("Demo mode: nothing is changed on Discord.".into()), captcha: None }),
+            Command::FetchInvite(code) => em.emit(Event::InvitePreview {
+                code: code.clone(),
+                result: Ok(json!({
+                    "code": code,
+                    "guild": { "id": G_RUST.to_string(), "name": "Rust Lounge", "description": "Demo server preview." },
+                    "channel": { "id": C_GENERAL.to_string(), "name": "general", "type": 0 },
+                    "inviter": { "username": "ferris", "global_name": "Ferris" },
+                    "approximate_presence_count": 42,
+                    "approximate_member_count": 128,
+                })),
+            }),
             Command::CreateInvite { channel, .. } => em.emit(Event::Invite { channel, result: Ok("https://discord.gg/rustcord-demo".into()) }),
             Command::SendInvite { user, .. } => em.emit(Event::InviteSent { user, result: Ok(()) }),
             Command::Ignore { user, on } => em.emit(Event::Ignored { user, on, result: Ok(()) }),

@@ -2691,6 +2691,40 @@ impl RustCord {
             } else {
                 note(ui, t, "Clicking X closes Discord (Phoenix): this desktop doesn't show notification-area icons.");
             }
+            if let Some(v) = toggle_row(
+                ui,
+                t,
+                "Open discord:// links in Discord (Phoenix)",
+                "Registers Discord (Phoenix) to handle discord:// links and browser server invites so clicking an invite link pops up here.",
+                self.prefs.register_discord_links,
+            ) {
+                self.prefs.register_discord_links = v;
+                self.save_prefs();
+                if v {
+                    match crate::deeplink::register_protocol() {
+                        Ok(()) => self.toast("Registered Discord (Phoenix) for discord:// links.", false),
+                        Err(e) => self.toast(format!("Couldn't register protocol handler: {e}"), true),
+                    }
+                } else {
+                    crate::deeplink::unregister_protocol();
+                    self.toast("Unregistered discord:// links.", false);
+                }
+            }
+            if cfg!(windows) && self.prefs.register_discord_links && !crate::deeplink::is_protocol_registered() {
+                if button_row(
+                    ui,
+                    t,
+                    "Another Discord app currently handles discord:// links",
+                    "Re-register Discord (Phoenix) as your default discord:// handler.",
+                    "Set as Default",
+                    ButtonKind::Secondary,
+                ) {
+                    match crate::deeplink::register_protocol() {
+                        Ok(()) => self.toast("Discord (Phoenix) is now the default discord:// handler.", false),
+                        Err(e) => self.toast(format!("Couldn't register protocol handler: {e}"), true),
+                    }
+                }
+            }
         }
         section(ui, t, general, "Custom Keybinds");
         note(ui, t, "Keybinds are custom keyboard shortcuts that let you perform specific actions without needing to click through menus. The Push to Talk shortcut works in any app.");

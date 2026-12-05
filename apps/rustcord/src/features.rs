@@ -481,6 +481,9 @@ pub struct LocalPrefs {
     pub experiments: Experiments,
     /// Sites whose links open without "Leaving RustCord" (their subdomains too).
     pub trusted_domains: Vec<String>,
+    /// Register Discord (Phoenix) as the `discord://` protocol handler so
+    /// browser invite and channel links open in this app.
+    pub register_discord_links: bool,
 }
 
 /// Settings → Experimental: RustCord features still being tried out.
@@ -569,6 +572,7 @@ impl Default for LocalPrefs {
             animate_stickers: 0,
             experiments: Experiments::default(),
             trusted_domains: Vec::new(),
+            register_discord_links: true,
         }
     }
 }

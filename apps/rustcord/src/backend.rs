@@ -76,6 +76,8 @@ pub enum Command {
     /// "Add a Server": create one or join one by invite (with a solved
     /// captcha when Discord asked for one). Answered as `Event::AddServer`.
     AddServer { request: crate::features::AddServerRequest, captcha: Option<discord::model::CaptchaAnswer> },
+    /// Look up an invite's server preview and member counts for the incoming invite modal.
+    FetchInvite(String),
     /// An invite to a channel: expiry in seconds (0 = never), uses (0 = no
     /// limit), and "Invite a Guest" (temporary membership).
     CreateInvite { channel: Id, max_age: u32, max_uses: u32, temporary: bool },
@@ -269,6 +271,10 @@ pub enum Event {
     MyActivities(Vec<serde_json::Value>),
     /// Whether some users are on RustCord, as of now (the RustCord badge).
     Registry(crate::registry::Answer),
+    /// An incoming invite/channel link from a browser (`127.0.0.1:6463`) or `discord://` protocol handler.
+    DeepLink(crate::deeplink::DeepLink),
+    /// Answer to `Command::FetchInvite`.
+    InvitePreview { code: String, result: Result<serde_json::Value, String> },
 }
 
 /// Your last presence (status + custom status) on disk, so the next launch
@@ -795,6 +801,10 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
         tokio::spawn(crate::rpc::serve(user, move |e| em_rpc.emit(Event::Rpc(e))));
         let em_det = em.clone();
         tokio::spawn(crate::game_detect::serve(move |games| em_det.emit(Event::DetectedGames(games))));
+        let em_dl1 = em.clone();
+        tokio::spawn(crate::deeplink::serve_handoff(move |link| em_dl1.emit(Event::DeepLink(link))));
+        let em_dl2 = em.clone();
+        tokio::spawn(crate::deeplink::serve_browser_rpc(move |link| em_dl2.emit(Event::DeepLink(link))));
     }
 
     // Friend-list changes, one at a time and paced (see `relationship_queue`).
@@ -995,6 +1005,14 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
                     // Discord's own words, without "Discord returned 400:".
                     let result = result.map_err(|e| e.split_once(": ").filter(|(head, _)| head.starts_with("Discord returned")).map_or(e.clone(), |(_, why)| why.to_string()));
                     em.emit(Event::AddServer { request, result, captcha });
+                });
+            }
+            Command::FetchInvite(code) => {
+                let (http, em) = (http.clone(), em.clone());
+                tokio::spawn(async move {
+                    let result = http.get_invite(&code).await.map_err(|e| format!("{e:#}"));
+                    let result = result.map_err(|e| e.split_once(": ").filter(|(head, _)| head.starts_with("Discord returned")).map_or(e.clone(), |(_, why)| why.to_string()));
+                    em.emit(Event::InvitePreview { code, result });
                 });
             }
             Command::CreateInvite { channel, max_age, max_uses, temporary } => {
