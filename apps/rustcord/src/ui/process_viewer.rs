@@ -185,10 +185,10 @@ impl RustCord {
         let (row, _) = ui.allocate_exact_size(vec2(width, 72.0), Sense::hover());
         let w = (width - gap * 3.0) / 4.0;
         let tiles = [
-            (mb(total_memory), "Memory", format!("RAM only RustCord is using. This is the figure {MONITOR} shows.")),
-            (mb(total_in_ram), "In RAM, with shared", format!("Everything of RustCord's that is in RAM, including program files and fonts that {SYSTEM} shares with other apps.")),
+            (mb(total_memory), "Memory", format!("RAM only Discord (Phoenix) is using. This is the figure {MONITOR} shows.")),
+            (mb(total_in_ram), "In RAM, with shared", format!("Everything of Discord (Phoenix)'s that is in RAM, including program files and fonts that {SYSTEM} shares with other apps.")),
             (percent(total_cpu), "Processor", "Share of the whole processor used over the last second.".to_string()),
-            (threads.to_string(), "Threads", "Threads across RustCord and its helpers.".to_string()),
+            (threads.to_string(), "Threads", "Threads across Discord (Phoenix) and its helpers.".to_string()),
         ];
         for (i, (value, label, hint)) in tiles.iter().enumerate() {
             let r = Rect::from_min_size(pos2(row.left() + (w + gap) * i as f32, row.top()), vec2(w, 72.0));
@@ -253,9 +253,9 @@ impl RustCord {
             let up = ui.input(|i| i.time) as u64;
             let uptime = if up >= 3600 { format!("{} h {} min", up / 3600, up % 3600 / 60) } else if up >= 60 { format!("{} min {} s", up / 60, up % 60) } else { format!("{up} s") };
             let rows = [
-                ("Reserved memory (commit)", mb(me.committed), format!("Memory {SYSTEM} has set aside for RustCord, whether it is in RAM or not.")),
+                ("Reserved memory (commit)", mb(me.committed), format!("Memory {SYSTEM} has set aside for Discord (Phoenix), whether it is in RAM or not.")),
                 ("Most in RAM since it started", mb(me.peak_working_set), "The highest the \"In RAM, with shared\" figure has been.".to_string()),
-                ("Processor time used", format!("{:.1} s", me.cpu_seconds), "Total processor time since RustCord started.".to_string()),
+                ("Processor time used", format!("{:.1} s", me.cpu_seconds), "Total processor time since Discord (Phoenix) started.".to_string()),
                 ("Handles", me.handles.to_string(), "Open files, connections and other system objects.".to_string()),
                 ("Running for", uptime, String::new()),
             ];
@@ -284,7 +284,7 @@ impl RustCord {
             }
         });
         ui.add_space(6.0);
-        ui.add(egui::Label::new(RichText::new(format!("Hands memory RustCord isn't using back to {SYSTEM}. RustCord also does this by itself when it has been quiet for a while.")).size(13.0).color(t.text_muted)).wrap());
+        ui.add(egui::Label::new(RichText::new(format!("Hands memory Discord (Phoenix) isn't using back to {SYSTEM}. Discord (Phoenix) also does this by itself when it has been quiet for a while.")).size(13.0).color(t.text_muted)).wrap());
         if free {
             let before = crate::diagnostics::working_set_mb() as i64;
             crate::diagnostics::release_unused_memory();

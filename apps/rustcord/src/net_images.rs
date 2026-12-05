@@ -519,7 +519,7 @@ impl NetImages {
             .build()
             .expect("image runtime");
         let client = reqwest::Client::builder()
-            .user_agent(concat!("RustCord/", env!("CARGO_PKG_VERSION")))
+            .user_agent(concat!("DiscordPhoenix/", env!("CARGO_PKG_VERSION")))
             .timeout(Duration::from_secs(30))
             .pool_max_idle_per_host(MAX_CONCURRENT)
             // Only https addresses are fetched; a redirect can't lead to http.

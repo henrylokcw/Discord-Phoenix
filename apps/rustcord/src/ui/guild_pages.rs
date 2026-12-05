@@ -1186,7 +1186,7 @@ impl RustCord {
                     });
                     if let Some(e) = &m.error {
                         let text = if m.fallback {
-                            format!("Discord's member search didn't answer ({e}). Showing the members RustCord has seen here instead.")
+                            format!("Discord's member search didn't answer ({e}). Showing the members Discord (Phoenix) has seen here instead.")
                         } else {
                             format!("Couldn't load more members: {e}")
                         };

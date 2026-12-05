@@ -1059,10 +1059,8 @@ impl RustCord {
         };
         self.backend.send(Command::Send(message));
         if !f.note.trim().is_empty() {
-            let mut note = OutgoingMessage { channel_id: target, content: f.note.trim().to_string(), nonce: nonce(), ..Default::default() };
-            if self.rencord.before_send(&mut note) {
-                self.backend.send(Command::Send(note));
-            }
+            let note = OutgoingMessage { channel_id: target, content: f.note.trim().to_string(), nonce: nonce(), ..Default::default() };
+            self.backend.send(Command::Send(note));
         }
         self.toast(format!("Forwarded to {}", self.destination_name(target)), false);
     }

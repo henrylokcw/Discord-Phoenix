@@ -1,7 +1,7 @@
 //! Native palette (defaults match Discord's dark theme) and font setup.
 
 use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily, Rounding, Stroke, Visuals};
-use rencord::theme::Palette;
+use crate::theme_css::Palette;
 
 #[derive(Clone, Debug)]
 pub struct Theme {
@@ -1215,7 +1215,6 @@ pub mod icon {
     pub const CHEVRON: &str = "\u{E76C}";
     pub const ADD: &str = "\u{E710}";
     pub const MORE: &str = "\u{E712}";
-    pub const PLUGIN: &str = "\u{EA86}";
     pub const MESSAGE: &str = "\u{E8BD}";
     pub const FILE: &str = "\u{E8A5}";
     pub const AUDIO: &str = "\u{E8D6}";

@@ -1,12 +1,75 @@
 //! Vencord / BetterDiscord theme translator.
 //!
 //! Discord themes are CSS, and most of what they change is a set of CSS custom
-//! properties (`--background-primary`, `--text-normal`, …). RustCord has no
+//! properties (`--background-primary`, `--text-normal`, …). Discord (Phoenix) has no
 //! CSS engine, but it can read those variables, resolve `var()`, `calc()`,
 //! `hsl()` and friends, and map the results onto its native palette. Layout
 //! rules (sizes, fonts, backgrounds images) can't be translated.
 
+use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
+use std::path::PathBuf;
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct ThemeConfig {
+    /// URL or local file path of the active theme.
+    #[serde(default)]
+    pub source: Option<String>,
+    /// QuickCSS, translated after the theme so it wins.
+    #[serde(default)]
+    pub quick_css: String,
+    /// Base appearance: "dark" (default), "ash" or "onyx".
+    #[serde(default)]
+    pub base: String,
+}
+
+#[derive(Default, Deserialize)]
+struct LegacyConfigFile {
+    #[serde(default)]
+    theme: ThemeConfig,
+}
+
+/// Persisted custom theme / QuickCSS / base appearance configuration.
+pub struct ThemeStore {
+    path: Option<PathBuf>,
+    pub theme: ThemeConfig,
+}
+
+impl ThemeStore {
+    /// Load saved theme config from `dir/theme.json`, falling back to a legacy
+    /// `dir/rencord.json` if present.
+    pub fn load(config_dir: Option<&std::path::Path>) -> Self {
+        let path = config_dir.map(|d| d.join("theme.json"));
+        let theme = path
+            .as_ref()
+            .and_then(|p| std::fs::read_to_string(p).ok())
+            .and_then(|s| serde_json::from_str::<ThemeConfig>(&s).ok())
+            .or_else(|| {
+                config_dir
+                    .map(|d| d.join("rencord.json"))
+                    .and_then(|p| std::fs::read_to_string(p).ok())
+                    .and_then(|s| serde_json::from_str::<LegacyConfigFile>(&s).ok())
+                    .map(|f| f.theme)
+            })
+            .unwrap_or_default();
+        Self { path, theme }
+    }
+
+    pub fn save(&self) {
+        let Some(path) = &self.path else { return };
+        match serde_json::to_string_pretty(&self.theme) {
+            Ok(json) => {
+                if let Some(dir) = path.parent() {
+                    let _ = std::fs::create_dir_all(dir);
+                }
+                if let Err(e) = std::fs::write(path, json) {
+                    log::error!("couldn't save theme config: {e}");
+                }
+            }
+            Err(e) => log::error!("couldn't serialize theme config: {e}"),
+        }
+    }
+}
 
 pub type Rgba = [u8; 4];
 
@@ -46,7 +109,6 @@ impl Palette {
 
 #[derive(Clone, Debug)]
 pub struct Mapped {
-    pub slot: &'static str,
     pub label: &'static str,
     pub variable: String,
     pub color: Rgba,
@@ -92,7 +154,7 @@ pub fn translate(css: &str) -> Translation {
             match parse_color(&resolved) {
                 Some(color) => {
                     t.palette.0.insert(slot, color);
-                    t.mapped.push(Mapped { slot, label, variable: var.to_string(), color });
+                    t.mapped.push(Mapped { label, variable: var.to_string(), color });
                     break;
                 }
                 None => t.warnings.push(format!("{var}: couldn't read \"{}\" as a color", raw.trim())),

@@ -25,7 +25,7 @@ const CREATE: Id = Id(1);
 /// Open this server on discord.com, for what RustCord doesn't show.
 fn open_on_web(app: &mut RustCord, g: Id) {
     app.ctx.open_url(egui::OpenUrl::new_tab(format!("https://discord.com/channels/{g}")));
-    app.toast("Opened this server on discord.com: RustCord doesn't have that screen yet.", false);
+    app.toast("Opened this server on discord.com: Discord (Phoenix) doesn't have that screen yet.", false);
 }
 
 // ---- Access ----------------------------------------------------------------------------------------
@@ -967,9 +967,9 @@ impl RustCord {
             ui,
             t,
             if partnered {
-                "Growth, engagement and audience charts come from Discord's analytics, which RustCord doesn't show yet. Partner program stats are there too."
+                "Growth, engagement and audience charts come from Discord's analytics, which Discord (Phoenix) doesn't show yet. Partner program stats are there too."
             } else {
-                "Growth, engagement and audience charts come from Discord's analytics, which RustCord doesn't show yet."
+                "Growth, engagement and audience charts come from Discord's analytics, which Discord (Phoenix) doesn't show yet."
             },
         );
         ui.add_space(16.0);

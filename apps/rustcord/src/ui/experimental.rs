@@ -8,13 +8,13 @@ use eframe::egui::{self, RichText, Ui};
 impl RustCord {
     pub(super) fn experimental_tab(&mut self, ui: &mut Ui, t: &Theme) {
         super::settings::heading(ui, t, "Experimental");
-        ui.add(egui::Label::new(RichText::new("RustCord features that are still being tried out. They may change, misbehave or go away.").size(14.0).color(t.text_muted)).wrap());
+        ui.add(egui::Label::new(RichText::new("Discord (Phoenix) features that are still being tried out. They may change, misbehave or go away.").size(14.0).color(t.text_muted)).wrap());
         ui.add_space(24.0);
 
         let ex = self.prefs.experiments.clone();
         let mut changed = false;
 
-        let desc = "Warns you when what you're doing looks like spam or a bot to Discord: sending messages very fast, the same text over and over, lots of friend requests, new DMs or server joins in a short time, heavy use of Discord's API, or Discord answering \"too many requests\". Discord suspends accounts for these patterns. Nothing is sent anywhere; RustCord only watches its own requests.";
+        let desc = "Warns you when what you're doing looks like spam or a bot to Discord: sending messages very fast, the same text over and over, lots of friend requests, new DMs or server joins in a short time, heavy use of Discord's API, or Discord answering \"too many requests\". Discord suspends accounts for these patterns. Nothing is sent anywhere; Discord (Phoenix) only watches its own requests.";
         if let Some(v) = super::settings::toggle_row(ui, t, "Spam Warnings", desc, ex.spam_warnings) {
             self.prefs.experiments.spam_warnings = v;
             changed = true;
@@ -27,13 +27,13 @@ impl RustCord {
             changed = true;
         }
 
-        let desc = "Tells Discord which emoji you send and react with, so Frequently Used is the same in RustCord and in Discord's apps (RustCord always reads Discord's list; this also writes to it). Sent half a minute after your last emoji, the way Discord's app sends it.";
+        let desc = "Tells Discord which emoji you send and react with, so Frequently Used is the same in Discord (Phoenix) and in Discord's apps (Discord (Phoenix) always reads Discord's list; this also writes to it). Sent half a minute after your last emoji, the way Discord's app sends it.";
         if let Some(v) = super::settings::toggle_row(ui, t, "Sync Frequently Used emoji", desc, ex.emoji_sync) {
             self.prefs.experiments.emoji_sync = v;
             changed = true;
         }
 
-        let desc = "Records every request RustCord sends (to Discord's API, Spotify, and for pictures and media) and lists them live in a window you can keep open while you use RustCord, with how many went out in the last minute. Kept in memory only, never saved, and forgotten when switched off.";
+        let desc = "Records every request Discord (Phoenix) sends (to Discord's API, Spotify, and for pictures and media) and lists them live in a window you can keep open while you use Discord (Phoenix), with how many went out in the last minute. Kept in memory only, never saved, and forgotten when switched off.";
         if let Some(v) = super::settings::toggle_row(ui, t, "Request Log", desc, ex.request_log) {
             self.prefs.experiments.request_log = v;
             self.request_log.open = v;

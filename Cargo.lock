@@ -5363,18 +5363,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d6f6ff9a378485b298a5286656da665ba74413d36db0979633275d2e708145d4"
 
 [[package]]
-name = "rencord"
-version = "0.4.43"
-dependencies = [
- "discord",
- "log",
- "regex",
- "serde",
- "serde_json",
- "url",
-]
-
-[[package]]
 name = "renderdoc-sys"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5570,7 +5558,6 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "rand 0.8.8",
  "raw-window-handle",
- "rencord",
  "reqwest",
  "rfd",
  "rodio",

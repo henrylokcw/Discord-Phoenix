@@ -12,7 +12,6 @@ path = "src/main.rs"
 
 [dependencies]
 discord = { path = "../../crates/discord" }
-rencord = { path = "../../crates/rencord" }
 voice = { path = "../../crates/voice" }
 chrono = "0.4"
 directories = "5"

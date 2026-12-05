@@ -145,7 +145,7 @@ fn permanent_failure(reason: &str) -> bool {
 /// A permanent failure, said the way a person reads it.
 fn explain_failure(reason: &str) -> String {
     if reason.contains("encryption was not negotiated") || reason.contains("encryption downgrade") {
-        "this channel isn't running end-to-end encryption (someone in it, often a bot, doesn't support it). RustCord only joins encrypted calls.".into()
+        "this channel isn't running end-to-end encryption (someone in it, often a bot, doesn't support it). Discord (Phoenix) only joins encrypted calls.".into()
     } else {
         reason.to_string()
     }

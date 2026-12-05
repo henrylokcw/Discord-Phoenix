@@ -101,7 +101,7 @@ pub fn init() {
     });
     // (RustCord's own crates are let through at debug, for Settings → Voice & Video →
     // Debug logging; `set_debug` holds everything at info until that is switched on.)
-    let mut builder = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,rustcord=debug,discord=debug,voice=debug,rencord=debug,wgpu=warn,naga=warn"));
+    let mut builder = env_logger::Builder::from_env(env_logger::Env::default().default_filter_or("info,rustcord=debug,discord=debug,voice=debug,wgpu=warn,naga=warn"));
     // The network libraries never log below info, whatever RUST_LOG says: at
     // trace they write whole frames and requests, and the gateway's IDENTIFY
     // and RESUME carry the login token.
@@ -189,7 +189,7 @@ pub fn close_other_instances() {
         // RustCord quit rather than go to the tray (see `tray::ask_others_to_quit`).
         let quitting = crate::tray::ask_others_to_quit();
         if quitting > 0 {
-            log::info!("asked {quitting} older RustCord window(s) to close");
+            log::info!("asked {quitting} older Discord (Phoenix) window(s) to close");
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
             while crate::tray::others_running() && std::time::Instant::now() < deadline {
                 std::thread::sleep(std::time::Duration::from_millis(100));
@@ -223,7 +223,7 @@ pub fn close_other_instances() {
         // Then taskkill for any left (versions before 0.4.41): a polite close
         // (WM_CLOSE) so settings get saved, then forced.
         if run(false) {
-            log::info!("asked older RustCord windows to close");
+            log::info!("asked older Discord (Phoenix) windows to close");
             std::thread::sleep(std::time::Duration::from_millis(1500));
             run(true);
         }

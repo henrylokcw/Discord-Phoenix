@@ -13,7 +13,7 @@ Built on [RustCord](https://github.com/VRonGitHub/RustCord) — no Electron, no 
 <a href="#showcase">✨ Showcase</a> •
 <a href="#quick-start">🛠️ Quick Start</a> •
 <a href="#features">📋 Features</a> •
-<a href="#rencord">🧩 Rencord</a> •
+<a href="#themes">🎨 Themes</a> •
 <a href="#architecture">🏗️ Architecture</a>
 
 [![Release](https://img.shields.io/github/v/release/henrylokcw/Discord-Phoenix?label=release&color=ED4245)](https://github.com/henrylokcw/Discord-Phoenix/releases)
@@ -89,7 +89,7 @@ RustCord into Applications. One app for Apple Silicon and Intel Macs, macOS 11 o
 - 🚀 **Fast:** your servers are on screen about a third of a second after you start it.
 - 🎨 **Looks like Discord:** Discord's layout, icons, font, colours, Nitro gradient themes and menus, rebuilt natively.
 - 🎙️ **Voice, video and Go Live:** calls with noise suppression and echo cancellation, camera, screen sharing up to 60 fps, soundboard.
-- 🧩 **Rencord:** a built-in mod system with ports of popular Vencord plugins, plus Vencord/BetterDiscord themes.
+- 🎨 **Themes:** Vencord/BetterDiscord CSS color theme translation plus QuickCSS.
 - 🔒 **Private:** no telemetry, no tracking calls, your token stays in your system's credential store.
 - 🖥️ **Windows, Linux and macOS:** a Windows installer, and experimental Linux and macOS builds.
 
@@ -270,73 +270,16 @@ GitHub uses for the releases, and starts the app on a Mac to check it.
 
 - Discord's Dark, Ash and Onyx themes, your account's Nitro client theme and every Nitro gradient preset
 - Discord's font (gg sans), icons and layout sizes, including a resizable sidebar
-- Vencord and BetterDiscord themes through [Rencord](#rencord)
+- Vencord and BetterDiscord CSS colour themes and QuickCSS under **Settings → Discord (Phoenix) → Themes**
 
 </details>
 
 Not yet: Activities, and bookmarks, reminders and apps (no public API for them).
 
-<a id="rencord"></a>
-## 🧩 Rencord
+<a id="themes"></a>
+## 🎨 Themes
 
-Rencord is RustCord's own client-mod system, inspired by Vencord. Vencord plugins patch Discord's
-web code, which RustCord doesn't have, so they can't run as they are. Rencord gives plugins
-native hooks at the same points instead, and popular plugins are ported to them by hand.
-
-| Plugin | Vencord equivalent | What it does |
-| --- | --- | --- |
-| MessageLogger | MessageLogger | Keeps deleted messages (red text or overlay) and shows edit history. Ignore lists for users, channels and servers. |
-| ClearURLs | ClearURLs | Strips tracking parameters (`utm_*`, `fbclid`, `si`, Amazon `/ref=`, …) from links before they're sent. Custom rules supported. |
-| MessageSelect | (none) | Hold Ctrl + Shift to select several messages at once. |
-| SilentTyping | SilentTyping | Others don't see "is typing…" from you. |
-| NoReplyMention | NoReplyMention | Replies start with "@" off, so they don't ping the author unless you turn it on. Ignore list for channels. |
-| TextReplace | TextReplace | Your own `find => replace` rules, run on your messages before they're sent (and edits, if you like). |
-
-Plugins are switched on and configured in **⚙ → Rencord Plugins**. A plugin that crashes is
-turned off instead of taking RustCord down.
-
-**Themes:** ⚙ → **Themes** takes a Vencord/BetterDiscord theme URL or a local `.css` file, plus
-QuickCSS. Rencord resolves the theme's CSS variables and maps its colours onto RustCord (layout
-rules, fonts and background images don't carry over).
-
-<details>
-<summary><b>Writing a plugin</b></summary>
-
-Implement `rencord::Plugin` in `crates/rencord/src/plugins/` and register it in
-`plugins::builtin()`. Every hook has a no-op default:
-
-```rust
-pub struct NoReplyMention;
-
-impl Plugin for NoReplyMention {
-    fn meta(&self) -> PluginMeta {
-        PluginMeta {
-            id: "NoReplyMention",
-            name: "NoReplyMention",
-            description: "Don't ping people when replying.",
-            authors: &["you"],
-            vencord_equivalent: Some("NoReplyMention"),
-            default_enabled: false,
-        }
-    }
-
-    fn before_send(&mut self, _cx: &Cx, msg: &mut OutgoingMessage) -> bool {
-        if msg.message_reference.is_some() {
-            msg.allowed_mentions = Some(AllowedMentions {
-                parse: vec!["users".into(), "roles".into(), "everyone".into()],
-                replied_user: false,
-            });
-        }
-        true // return false to cancel sending
-    }
-}
-```
-
-Hooks: `before_send`, `before_edit`, `message_create`, `message_update`, `message_delete`,
-`typing`, `message_actions` / `run_message_action` (context menu), `start` and `stop`. Settings
-are declared with `SettingDef::{bool, text, select}` and RustCord draws their UI.
-
-</details>
+**Settings → Discord (Phoenix) → Themes** takes a Vencord/BetterDiscord theme URL or a local `.css` file, plus QuickCSS. Discord (Phoenix) resolves the theme's CSS variables and maps its colours onto its native palette (layout rules, fonts and background images don't carry over).
 
 <a id="privacy"></a>
 ## 🔒 Privacy and security
@@ -411,7 +354,6 @@ removes it.
 | `packaging/macos` | The macOS app bundle and .dmg, and the smoke test GitHub runs on it |
 | `crates/discord` | Discord's data models, REST client with rate-limit pacing, gateway |
 | `crates/voice` | Voice calls, camera and Go Live, with end-to-end encryption |
-| `crates/rencord` | Plugin API, built-in plugins and the theme translator |
 | `crates/vendor` | egui's renderer and text engine, patched so text looks as it does in Chrome |
 | `server` | The optional registry behind the RustCord badge (a Cloudflare Worker) |
 
@@ -447,10 +389,9 @@ desktop notifications or spell checking yet.
 </details>
 
 <details>
-<summary><b>Can I use my Vencord plugins?</b></summary>
+<summary><b>Can I use Vencord/BetterDiscord themes?</b></summary>
 
-Not directly. Vencord plugins patch Discord's web code, which RustCord doesn't have. Popular
-ones are ported to [Rencord](#rencord) by hand, and Vencord/BetterDiscord themes work for colours.
+Yes — Vencord/BetterDiscord CSS themes and QuickCSS work for colours under **Settings → Discord (Phoenix) → Themes**. Web-bundle plugins (Vencord/Rencord plugins) are not included.
 
 </details>
 

@@ -83,10 +83,8 @@ pub enum UiAction {
     MarkRead(Id),
     /// Scrolled up to the NEW line: the bar has done its job.
     HideNewBar(Id),
-    /// Open a thread (fetched first if RustCord doesn't know it yet).
+    /// Open a thread (fetched first if Discord (Phoenix) doesn't know it yet).
     OpenThread(Id),
-    /// Rencord's MessageSelect: check a message off (or un-check it).
-    PickMessage { channel: Id, msg: Id },
 }
 
 /// The message the chat should scroll to next frame (egui temp data per channel).
@@ -432,7 +430,7 @@ fn system_text(m: &Message, who: &str) -> Option<String> {
         18 | 46 | FRIEND_REQUEST_ACCEPTED => return None,
         _ => {
             if m.content.is_empty() {
-                format!("{who} did something RustCord can't display yet.")
+                format!("{who} did something Discord (Phoenix) can't display yet.")
             } else {
                 return None;
             }
@@ -727,7 +725,6 @@ impl RustCord {
         };
         let Some(channel) = self.store.channels.get(&ch).cloned() else { return };
         let name = self.store.label(&channel);
-        self.message_select_input(ch);
 
         let (mut open_pins, mut toggle_members, mut do_search, mut toggle_profile) = (false, false, false, false);
         // The search box (for its list of filters) and a row picked with the keyboard.
@@ -997,7 +994,7 @@ impl RustCord {
             CentralPanel::default().frame(Frame::none().fill(t.page(t.bg_primary))).show_inside(ui, |ui| {
                 ui.centered_and_justified(|ui| {
                     let what = if channel_kind::is_voice(channel.kind) { "Voice channels aren't" } else { "This kind of channel isn't" };
-                    ui.label(RichText::new(format!("{what} supported in RustCord yet.")).size(16.0).color(t.text_muted));
+                    ui.label(RichText::new(format!("{what} supported in Discord (Phoenix) yet.")).size(16.0).color(t.text_muted));
                 });
             });
             return;
@@ -1136,59 +1133,6 @@ impl RustCord {
         close
     }
 
-    /// Rencord's MessageSelect, before the chat is drawn: whether Ctrl/Cmd + Shift
-    /// is picking messages, and Ctrl/Cmd + C / Esc on the picked ones.
-    fn message_select_input(&mut self, ch: Id) {
-        let Some(plugin) = self.rencord.enabled(rencord::plugins::message_select::ID) else {
-            self.picking = false;
-            self.picked_msgs.1.clear();
-            return;
-        };
-        if self.picked_msgs.0 != ch {
-            self.picked_msgs = (ch, Default::default());
-        }
-        self.picking = self.ctx.input(|i| i.modifiers.command && i.modifiers.shift && !i.modifiers.alt);
-        if self.picked_msgs.1.is_empty() {
-            return;
-        }
-        // Taken out of the input, so a text selection or the message box
-        // doesn't copy over RustCord's.
-        let (copy, clear) = self.ctx.input_mut(|i| {
-            let before = i.events.len();
-            i.events.retain(|e| !matches!(e, egui::Event::Copy));
-            (i.events.len() != before, i.key_pressed(Key::Escape))
-        });
-        if copy {
-            let picked: Vec<(String, String)> = self
-                .store
-                .messages
-                .get(&ch)
-                .map(|cm| {
-                    cm.list
-                        .iter()
-                        .filter(|m| self.picked_msgs.1.contains(&m.id))
-                        .map(|m| {
-                            let mut text = if m.content.is_empty() { system_text(m, &self.author_name(m)).unwrap_or_default() } else { m.content.clone() };
-                            for a in &m.attachments {
-                                if !text.is_empty() {
-                                    text.push('\n');
-                                }
-                                text.push_str(&a.url);
-                            }
-                            (self.author_name(m), text)
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            let n = picked.len();
-            self.ctx.copy_text(rencord::plugins::message_select::format(&plugin.settings, picked.iter().map(|(a, t)| (a.as_str(), t.as_str()))));
-            self.toast(format!("Copied {n} message{}", if n == 1 { "" } else { "s" }), false);
-        }
-        if copy || clear {
-            self.picked_msgs.1.clear();
-        }
-    }
-
     pub(super) fn apply_action(&mut self, action: UiAction) {
         match action {
             UiAction::OpenContext { channel, msg, pos } => {
@@ -1199,14 +1143,6 @@ impl RustCord {
                 self.revealed.insert((id, k));
             }
             UiAction::LoadOlder(ch) => self.load_older(ch),
-            UiAction::PickMessage { channel, msg } => {
-                if self.picked_msgs.0 != channel {
-                    self.picked_msgs = (channel, Default::default());
-                }
-                if !self.picked_msgs.1.remove(&msg) {
-                    self.picked_msgs.1.insert(msg);
-                }
-            }
             UiAction::Relationship { user, add } => self.relationship(user, add, "DM Channel"),
             UiAction::Block(user) => self.api("block-user", reqwest::Method::PUT, format!("/users/@me/relationships/{user}"), Some(serde_json::json!({ "type": 2 }))),
             UiAction::Retry(ch) => self.retry_load(ch),
@@ -2801,36 +2737,9 @@ impl RustCord {
                 ui.rect_contains_pointer(rect)
             };
         let mentions_me = me.is_some_and(|me| m.mentions.iter().any(|u| u.id == me)) || m.mention_everyone;
-        // Rencord's MessageSelect: a circle beside the message while Ctrl +
-        // Shift is held (and on the checked ones after), the row one big button.
-        let picked = self.picked_msgs.0 == m.channel_id && self.picked_msgs.1.contains(&m.id);
-        if self.picking {
-            // Added last, so it's above the row's own links, names and pictures.
-            let pick = ui.interact(rect, egui::Id::new(("pick_msg", m.id)), Sense::click_and_drag()).on_hover_cursor(CursorIcon::PointingHand);
-            if pick.clicked() {
-                actions.push(UiAction::PickMessage { channel: m.channel_id, msg: m.id });
-            }
-        }
-        if self.picking || picked {
-            // On the first line; on a message taller than the view, it stays
-            // in sight while the message does.
-            let first = top + if grouped { 13.0 } else { 29.0 };
-            let y = first.max(ui.clip_rect().top() + 16.0).min((rect.bottom() - 13.0).max(first));
-            let c = pos2(rect.right() - 28.0, y);
-            if picked {
-                ui.painter().circle_filled(c, 10.0, t.accent);
-                let tick = vec![c + vec2(-4.5, 0.5), c + vec2(-1.5, 3.5), c + vec2(4.5, -3.0)];
-                ui.painter().add(Shape::line(tick, Stroke::new(2.0_f32, Color32::WHITE)));
-            } else {
-                let ring = if hovered { t.header_primary } else { t.interactive_muted };
-                ui.painter().circle_stroke(c, 9.0, Stroke::new(2.0_f32, ring));
-            }
-        }
         let hover_t = super::motion::smooth(ui.ctx(), egui::Id::new(("msg_hover", m.id.0)), if hovered { 1.0 } else { 0.0 }, 24.0);
         let mut fill = Color32::TRANSPARENT;
-        if picked {
-            fill = t.accent.gamma_multiply(0.12);
-        } else if m.meta.deleted && m.meta.deleted_style == DeletedStyle::Overlay {
+        if m.meta.deleted && m.meta.deleted_style == DeletedStyle::Overlay {
             fill = t.danger.gamma_multiply(0.15);
         } else if mentions_me {
             fill = t.bg_mentioned;
@@ -2856,10 +2765,7 @@ impl RustCord {
             }
             // Painted + interacted by hand: `ui.put` would move the layout
             // cursor back up and make the following messages overlap.
-            // (Not while picking messages: it would sit on the circle.)
-            if !self.picking && !picked {
-                self.hover_toolbar_ui(ui, m, rect, me, actions);
-            }
+            self.hover_toolbar_ui(ui, m, rect, me, actions);
             // (Not when the author's name / avatar took it for the member menu.)
             if ui.input(|i| i.pointer.secondary_clicked()) && !actions.iter().any(|a| matches!(a, UiAction::MemberMenu { .. })) {
                 let pos = ui.input(|i| i.pointer.interact_pos()).unwrap_or(rect.center());
@@ -4369,7 +4275,6 @@ impl RustCord {
             Some(p) => p & MANAGE_MESSAGES != 0,
             None => self.store.has_perm(g, MANAGE_MESSAGES),
         });
-        let plugin_actions = self.rencord.message_actions(&m);
         let quick: Vec<String> = self.quick_reactions(4);
 
         enum Choice {
@@ -4386,7 +4291,6 @@ impl RustCord {
             Speak,
             Delete,
             CopyId,
-            Plugin(usize, &'static str),
             CopyImage,
             SaveImage,
             CopyMediaLink,
@@ -4470,15 +4374,6 @@ impl RustCord {
                                 choice = Some(Choice::Delete);
                             }
                         }
-                        if !plugin_actions.is_empty() {
-                            menu_separator(ui, &t);
-                            ui.label(bold("  RENCORD").size(10.5).color(t.text_muted));
-                            for (plugin, action) in &plugin_actions {
-                                if menu_row(ui, &t, icon::PLUGIN, &action.label, action.danger, false).clicked() {
-                                    choice = Some(Choice::Plugin(*plugin, action.id));
-                                }
-                            }
-                        }
                         // On a picture, like Discord: the image itself, then its link.
                         if media.is_some() {
                             menu_separator(ui, &t);
@@ -4524,7 +4419,6 @@ impl RustCord {
                 Choice::Speak => self.speak(c, id),
                 Choice::Delete => self.delete_message(c, id),
                 Choice::CopyId => ctx.copy_text(m.id.to_string()),
-                Choice::Plugin(p, a) => self.run_plugin_action(c, id, p, a),
                 Choice::CopyImage => {
                     if let Some((image, _)) = &media {
                         crate::media_copy::request(image, crate::media_copy::Kind::Copy);

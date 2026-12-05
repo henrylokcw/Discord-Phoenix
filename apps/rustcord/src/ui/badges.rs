@@ -382,14 +382,14 @@ pub fn rustcord_tooltip(ui: &mut Ui, t: &Theme, m: &crate::registry::Membership)
         ui.add(egui::Image::new(rustcord_icon()).fit_to_exact_size(vec2(32.0, 32.0)));
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
-            ui.label(crate::style::bold("RustCord").size(14.0).color(t.header_primary));
+            ui.label(crate::style::bold("Discord (Phoenix)").size(14.0).color(t.header_primary));
             let now = chrono::Utc::now().timestamp().max(0) as u64;
             let since = chrono::DateTime::from_timestamp(m.joined as i64, 0).map(|d| d.with_timezone(&chrono::Local).format("%d/%m/%y").to_string()).unwrap_or_default();
             let held = tenure(m.joined, now);
             let line = if held == "today" { format!("User since {since} (joined today)") } else { format!("User since {since} ({held})") };
             ui.label(RichText::new(line).size(12.5).color(t.text_normal));
             if m.online {
-                ui.label(RichText::new("Using RustCord right now").size(12.5).color(Color32::from_rgb(0x43, 0xa2, 0x5a)));
+                ui.label(RichText::new("Using Discord (Phoenix) right now").size(12.5).color(Color32::from_rgb(0x43, 0xa2, 0x5a)));
             }
         });
     });

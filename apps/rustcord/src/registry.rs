@@ -101,7 +101,7 @@ fn client() -> Result<reqwest::Client, String> {
     // another host, or over plain http.
     reqwest::Client::builder()
         .timeout(Duration::from_secs(20))
-        .user_agent("RustCord")
+        .user_agent("DiscordPhoenix")
         .redirect(reqwest::redirect::Policy::none())
         .build()
         .map_err(|e| e.to_string())

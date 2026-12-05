@@ -1,16 +1,15 @@
 //! Application state and the glue between the network backend, the store,
-//! Rencord plugins and the UI.
+//! themes and the UI.
 
 use crate::backend::{Backend, Command, Event};
 use crate::store::Store;
 use crate::style::{self, Theme};
+use crate::theme_css::{ThemeStore, Translation};
 use discord::gateway::GatewayEvent;
 use discord::model::{
     AllowedMentions, Id, LocalMeta, Message, MessageReference, OutgoingMessage, ReactionEmoji,
 };
 use eframe::egui::{self, Pos2};
-use rencord::theme::Translation;
-use rencord::{DeleteAction, Rencord};
 use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -63,7 +62,6 @@ pub enum SettingsTab {
     Developer,
     ProcessViewer,
     Experimental,
-    Plugins,
     Themes,
     About,
 }
@@ -137,7 +135,7 @@ pub struct RustCord {
     pub login: LoginState,
 
     pub store: Store,
-    pub rencord: Rencord,
+    pub theme_store: ThemeStore,
 
     pub theme: Theme,
     pub theme_css: String,
@@ -180,10 +178,6 @@ pub struct RustCord {
     /// Message whose hover toolbar was drawn last frame, and where. The
     /// toolbar overlaps the message above, so it needs to keep hover.
     pub hover_toolbar: std::cell::Cell<Option<(Id, egui::Rect)>>,
-    /// Rencord's MessageSelect: the channel and its checked-off messages.
-    pub picked_msgs: (Id, std::collections::BTreeSet<Id>),
-    /// MessageSelect is on and Ctrl + Shift is held: clicks pick messages.
-    pub picking: bool,
 
     pub settings_open: bool,
     pub settings_tab: SettingsTab,
@@ -570,7 +564,7 @@ impl RustCord {
 
         let config_dir = directories::ProjectDirs::from("dev", "DiscordPhoenix", "DiscordPhoenix")
             .map(|d| d.config_dir().to_path_buf());
-        let rencord = Rencord::load(config_dir.as_ref().map(|d| d.join("rencord.json")));
+        let theme_store = ThemeStore::load(config_dir.as_deref());
         let frequent = crate::features::load_frequent(config_dir.as_deref());
         let blocked_notice = !config_dir.as_ref().is_some_and(|d| d.join("blocked-notice-dismissed").exists());
         let expanded_folders = crate::features::load_open_folders(config_dir.as_deref());
@@ -598,9 +592,9 @@ impl RustCord {
             theme_css: String::new(),
             theme_report: None,
             theme_status: String::new(),
-            theme_input: rencord.theme.source.clone().unwrap_or_default(),
-            quick_css_input: rencord.theme.quick_css.clone(),
-            rencord,
+            theme_input: theme_store.theme.source.clone().unwrap_or_default(),
+            quick_css_input: theme_store.theme.quick_css.clone(),
+            theme_store,
             current_guild: None,
             current_channel: None,
             last_channel: nav.as_ref().map(|n| n.last_channel.iter().copied().collect()).unwrap_or_default(),
@@ -620,8 +614,6 @@ impl RustCord {
             context_menu: None,
             revealed: HashSet::new(),
             hover_toolbar: std::cell::Cell::new(None),
-            picked_msgs: Default::default(),
-            picking: false,
             settings_open: false,
             settings_tab: SettingsTab::Account,
             shortcuts_open: false,
@@ -1654,7 +1646,6 @@ impl RustCord {
                     self.apply_account_settings(s, false);
                 }
                 self.store.load_ready(&v);
-                self.rencord.set_me(self.store.me_id());
                 self.remember_account();
                 log::info!(
                     "cache: showing {} servers and {} channels from the last session ({} ms; {} ms after start) while connecting",
@@ -1692,7 +1683,6 @@ impl RustCord {
                     self.store.channels.len(),
                     self.store.relationships.len()
                 );
-                self.rencord.set_me(self.store.me_id());
                 // Rich Presence: who games talk to, Discord's "share my activity"
                 // setting, and (after a fresh session) the games' activities again.
                 if let Some(me) = &self.store.me {
@@ -1821,8 +1811,7 @@ impl RustCord {
                     m["user"] = d["author"].clone();
                     self.store.remember_member(g, &m);
                 }
-                let Ok(mut msg) = Message::deserialize(&d) else { return };
-                self.rencord.message_create(&mut msg);
+                let Ok(msg) = Message::deserialize(&d) else { return };
                 let channel = msg.channel_id;
                 let author = msg.author.id;
                 let pings = self.store.mentions_me(&msg);
@@ -1936,7 +1925,6 @@ impl RustCord {
                 let Some(old) = self.store.message(channel, id).cloned() else { return };
                 let mut new = old.clone();
                 new.apply_partial(&d);
-                self.rencord.message_update(&old, &mut new);
                 if let Some(slot) = self.store.message_mut(channel, id) {
                     *slot = new;
                 }
@@ -1957,13 +1945,7 @@ impl RustCord {
     }
 
     fn delete_message_locally(&mut self, channel: Id, id: Id) {
-        let action = match self.store.message_mut(channel, id) {
-            Some(msg) => self.rencord.message_delete(msg),
-            None => return,
-        };
-        if action == DeleteAction::Remove {
-            self.store.remove_message(channel, id);
-        }
+        self.store.remove_message(channel, id);
         if self.editing.as_ref().is_some_and(|e| e.msg == id) {
             self.editing = None;
         }
@@ -3022,10 +3004,6 @@ impl RustCord {
             ..Default::default()
         };
 
-        if !self.rencord.before_send(&mut out) {
-            self.toast("A Rencord plugin blocked this message.", false);
-            return;
-        }
         out.uploads = self
             .uploads
             .remove(&channel)
@@ -3070,19 +3048,16 @@ impl RustCord {
             return;
         }
         self.last_typing_sent = Some((channel, Instant::now()));
-        if self.rencord.typing(channel) {
-            self.backend.send(Command::Typing(channel));
-        }
+        self.backend.send(Command::Typing(channel));
     }
 
     pub fn start_reply(&mut self, channel: Id, msg: Id) {
         let Some(m) = self.store.message(channel, msg) else { return };
-        // Like Discord: replies ping the author, except when it's yourself
-        // (or a plugin such as NoReplyMention starts them with "@" off).
+        // Like Discord: replies ping the author, except when it's yourself.
         let mine = Some(m.author.id) == self.store.me_id();
         let author_id = m.author.id;
         let author = self.store.nick_in(None, Some(channel), author_id).unwrap_or_else(|| m.display_name().to_string());
-        let mention = !mine && self.rencord.reply_mention(channel, author_id);
+        let mention = !mine;
         self.reply = Some(ReplyTarget { channel, msg, author, mention });
         self.ctx.memory_mut(|mem| mem.request_focus(egui::Id::new(("composer", channel.0))));
     }
@@ -3103,17 +3078,13 @@ impl RustCord {
     }
 
     pub fn save_edit(&mut self) {
-        let Some(mut e) = self.editing.take() else { return };
+        let Some(e) = self.editing.take() else { return };
         let unchanged = self.store.message(e.channel, e.msg).is_some_and(|m| m.content == e.text);
         if unchanged {
             return;
         }
         if e.text.trim().is_empty() {
             self.backend.send(Command::Delete { channel: e.channel, id: e.msg });
-            return;
-        }
-        if !self.rencord.before_edit(e.channel, &mut e.text) {
-            self.toast("A Rencord plugin blocked this edit.", false);
             return;
         }
         self.backend.send(Command::Edit { channel: e.channel, id: e.msg, content: e.text });
@@ -3128,20 +3099,10 @@ impl RustCord {
         }
     }
 
-    pub fn run_plugin_action(&mut self, channel: Id, msg: Id, plugin: usize, action: &str) {
-        let outcome = match self.store.message_mut(channel, msg) {
-            Some(m) => self.rencord.run_message_action(plugin, action, m),
-            None => return,
-        };
-        if outcome == rencord::ActionOutcome::RemoveMessage {
-            self.store.remove_message(channel, msg);
-        }
-    }
-
     // ---- themes -------------------------------------------------------------
 
     fn restore_theme(&mut self) {
-        match self.rencord.theme.source.clone() {
+        match self.theme_store.theme.source.clone() {
             Some(src) if src.starts_with("https://") => {
                 self.theme_status = format!("Loading {src}…");
                 self.backend.send(Command::FetchTheme(src));
@@ -3165,8 +3126,8 @@ impl RustCord {
             self.theme_status = THEME_HTTPS_ONLY.into();
             return;
         }
-        self.rencord.theme.source = Some(src.clone());
-        self.rencord.save();
+        self.theme_store.theme.source = Some(src.clone());
+        self.theme_store.save();
         if src.starts_with("https://") {
             self.theme_status = format!("Loading {src}…");
             self.backend.send(Command::FetchTheme(src));
@@ -3187,8 +3148,8 @@ impl RustCord {
     }
 
     pub fn clear_theme(&mut self) {
-        self.rencord.theme.source = None;
-        self.rencord.save();
+        self.theme_store.theme.source = None;
+        self.theme_store.save();
         self.theme_css.clear();
         self.theme_input.clear();
         self.theme_status = "Using the default theme.".into();
@@ -3196,18 +3157,18 @@ impl RustCord {
     }
 
     pub fn save_quick_css(&mut self) {
-        self.rencord.theme.quick_css = self.quick_css_input.clone();
-        self.rencord.save();
+        self.theme_store.theme.quick_css = self.quick_css_input.clone();
+        self.theme_store.save();
         self.apply_theme();
     }
 
     pub fn apply_theme(&mut self) {
-        let base = if self.rencord.theme.base.is_empty() { "dark".to_string() } else { self.rencord.theme.base.clone() };
-        let css = format!("{}\n{}", self.theme_css, self.rencord.theme.quick_css);
+        let base = if self.theme_store.theme.base.is_empty() { "dark".to_string() } else { self.theme_store.theme.base.clone() };
+        let css = format!("{}\n{}", self.theme_css, self.theme_store.theme.quick_css);
         if css.trim().is_empty() {
             self.theme = Theme::preset(&base);
             self.theme_report = None;
-            // The Nitro colour theme: RustCord's own pick (Settings → Appearance),
+            // The Nitro colour theme: Discord (Phoenix)'s own pick (Settings → Appearance),
             // else your account's (a Discord preset or your custom gradient).
             let account_preset = self.client_theme.preset.and_then(crate::style::gradient_preset);
             let preset = match self.prefs.theme_color.as_deref() {
@@ -3224,7 +3185,7 @@ impl RustCord {
                 self.theme = self.theme.clone().with_client_theme(&colors, self.client_theme.angle, self.client_theme.base_mix.unwrap_or(85.0));
             }
         } else {
-            let report = rencord::theme::translate(&css);
+            let report = crate::theme_css::translate(&css);
             self.theme = Theme::from_palette(&base, &report.palette);
             self.theme_report = Some(report);
         }
@@ -3359,7 +3320,7 @@ impl RustCord {
         }
         self.device_theme_at = Some(Instant::now());
         let light = crate::tray::system_light_theme();
-        let current = if self.rencord.theme.base.is_empty() { "dark" } else { self.rencord.theme.base.as_str() };
+        let current = if self.theme_store.theme.base.is_empty() { "dark" } else { self.theme_store.theme.base.as_str() };
         let want = if light {
             "light".to_string()
         } else if current == "light" {
@@ -3374,8 +3335,8 @@ impl RustCord {
 
     /// Switch between Discord's Dark / Ash / Onyx.
     pub fn set_base_theme(&mut self, base: &str) {
-        self.rencord.theme.base = base.to_string();
-        self.rencord.save();
+        self.theme_store.theme.base = base.to_string();
+        self.theme_store.save();
         self.apply_theme();
     }
 }

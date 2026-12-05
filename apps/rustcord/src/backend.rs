@@ -635,7 +635,7 @@ async fn send_message(http: &Http, msg: OutgoingMessage, em: &Emitter) {
     // Once per message, and not for uploads, whose files would have to be sent again.
     match crate::captcha_view::Challenge::from_error(&error) {
         Some(challenge) if msg.captcha.is_none() && msg.uploads.is_empty() => em.emit(Event::SendCaptcha { msg: Box::new(msg), challenge }),
-        Some(_) => em.emit(Event::SendFailed { channel: msg.channel_id, nonce: msg.nonce, error: "Discord wants a captcha for this message, and RustCord couldn't complete it. Try again, or send it once from Discord itself.".into() }),
+        Some(_) => em.emit(Event::SendFailed { channel: msg.channel_id, nonce: msg.nonce, error: "Discord wants a captcha for this message, and Discord (Phoenix) couldn't complete it. Try again, or send it once from Discord itself.".into() }),
         None => em.emit(Event::SendFailed { channel: msg.channel_id, nonce: msg.nonce, error }),
     }
 }
@@ -1780,7 +1780,7 @@ async fn fetch_text(client: &reqwest::Client, url: &str) -> Result<String, Strin
 /// first so the theme's own variables override them.
 async fn fetch_theme(client: &reqwest::Client, url: &str) -> Result<String, String> {
     let root = fetch_text(client, &normalize_theme_url(url)).await?;
-    let mut queue: VecDeque<(String, u8)> = rencord::theme::extract_imports(&root)
+    let mut queue: VecDeque<(String, u8)> = crate::theme_css::extract_imports(&root)
         .into_iter()
         .map(|u| (u, 1))
         .collect();
@@ -1791,7 +1791,7 @@ async fn fetch_theme(client: &reqwest::Client, url: &str) -> Result<String, Stri
         }
         if let Ok(css) = fetch_text(client, &u).await {
             if depth < 3 {
-                queue.extend(rencord::theme::extract_imports(&css).into_iter().map(|x| (x, depth + 1)));
+                queue.extend(crate::theme_css::extract_imports(&css).into_iter().map(|x| (x, depth + 1)));
             }
             imported.push(css);
         }

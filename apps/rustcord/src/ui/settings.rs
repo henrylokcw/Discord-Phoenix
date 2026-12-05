@@ -1,7 +1,7 @@
 //! User Settings, laid out like Discord's own (2026) settings window: your
 //! card and a search box at the top of the sidebar, then General, Billing,
-//! Experience, Games & Apps and Other sections, RustCord's own pages
-//! (Rencord, Themes, About) and Log Out.
+//! Experience, Games & Apps and Other sections, Discord (Phoenix)'s own pages
+//! (Themes, Process Viewer, Experimental, About) and Log Out.
 //!
 //! Settings that belong to your Discord account are read from and written to
 //! `GET/PATCH /users/@me/settings` (so they match the official apps), or, for
@@ -9,16 +9,15 @@
 //! the per-device ones (zoom, notifications, sounds, Streamer Mode,
 //! accessibility…) are saved locally in `prefs.json`.
 
-use super::{paint_avatar, toggle_switch};
+use super::paint_avatar;
 use crate::app::{RustCord, SettingsTab};
-use crate::style::{bold, icon, icon_font, overlay, Theme};
+use crate::style::{icon, icon_font, overlay, Theme};
 use eframe::egui::{
     self, pos2, vec2, Align, Align2, Button, CollapsingHeader, Color32, ComboBox, FontId, Frame, Grid, Key, Layout, Margin, Order, Rect, RichText,
     ScrollArea, Sense, Slider, Stroke, TextEdit, Ui,
 };
 use discord::model::Id;
 use discord::settings_proto::Leaf;
-use rencord::{SettingDef, SettingKind, SettingValue};
 use serde_json::{json, Value};
 
 const BRAND: Color32 = Color32::from_rgb(0x58, 0x65, 0xf2);
@@ -58,71 +57,6 @@ const LOCALES: &[(&str, &str)] = &[
     ("zh-TW", "繁體中文"),
     ("ko", "한국어"),
 ];
-
-fn value_text(v: &SettingValue) -> String {
-    match v {
-        SettingValue::Text(s) => s.clone(),
-        SettingValue::Number(n) => n.to_string(),
-        SettingValue::Bool(b) => b.to_string(),
-    }
-}
-
-/// Generic widget for a declarative plugin setting. Returns the new value if changed.
-fn setting_widget(ui: &mut Ui, t: &Theme, salt: usize, def: &SettingDef, current: SettingValue) -> Option<SettingValue> {
-    let mut out = None;
-    match &def.kind {
-        SettingKind::Bool { .. } => {
-            let mut on = matches!(current, SettingValue::Bool(true));
-            ui.horizontal(|ui| {
-                if toggle_switch(ui, &mut on, t).changed() {
-                    out = Some(SettingValue::Bool(on));
-                }
-                ui.add_space(6.0);
-                ui.label(RichText::new(def.label).color(t.header_primary));
-            });
-        }
-        SettingKind::Text { multiline, placeholder, .. } => {
-            ui.label(RichText::new(def.label).color(t.header_primary));
-            let mut s = value_text(&current);
-            let r = if *multiline {
-                ui.add(TextEdit::multiline(&mut s).hint_text(*placeholder).desired_rows(3).desired_width(f32::INFINITY).code_editor())
-            } else {
-                ui.add(TextEdit::singleline(&mut s).hint_text(*placeholder).desired_width(f32::INFINITY))
-            };
-            if r.changed() {
-                out = Some(SettingValue::Text(s));
-            }
-        }
-        SettingKind::Number { min, max, .. } => {
-            let mut n = match current {
-                SettingValue::Number(n) => n,
-                _ => *min,
-            };
-            if ui.add(Slider::new(&mut n, *min..=*max).text(def.label)).changed() {
-                out = Some(SettingValue::Number(n));
-            }
-        }
-        SettingKind::Select { options, .. } => {
-            let cur = value_text(&current);
-            let cur_label = options.iter().find(|(v, _)| *v == cur).map(|(_, l)| *l).unwrap_or(cur.as_str());
-            ui.horizontal(|ui| {
-                ui.label(RichText::new(def.label).color(t.header_primary));
-                ComboBox::from_id_salt(("setting", salt, def.key)).selected_text(cur_label).show_ui(ui, |ui| {
-                    for (value, label) in options.iter() {
-                        if ui.selectable_label(cur == *value, *label).clicked() {
-                            out = Some(SettingValue::Text(value.to_string()));
-                        }
-                    }
-                });
-            });
-        }
-    }
-    if !def.description.is_empty() {
-        ui.label(RichText::new(def.description).size(12.0).color(t.text_muted));
-    }
-    ui.add_space(8.0);
-    out
-}
 
 fn swatch(ui: &mut Ui, [r, g, b, a]: [u8; 4]) {
     let (rect, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
@@ -311,7 +245,7 @@ fn locked_row(ui: &mut Ui, t: &Theme, title: &str, desc: &str, why: Locked) {
                 }
             }
             Locked::Soon => {
-                ui.label(RichText::new("Not in RustCord yet").size(13.0).color(t.text_muted));
+                ui.label(RichText::new("Not in Discord (Phoenix) yet").size(13.0).color(t.text_muted));
             }
             Locked::Always => {
                 ui.label(RichText::new("Always on").size(13.0).color(t.text_muted));
@@ -590,9 +524,8 @@ const NAV: &[(&str, &[Page])] = &[
     ),
     ("Other", &[page(SettingsTab::Developer, "Developer", "developer", &[])]),
     (
-        "RustCord",
+        "Discord (Phoenix)",
         &[
-            page(SettingsTab::Plugins, "Rencord Plugins", icon::PLUGIN, &[]),
             page(SettingsTab::Themes, "Themes", "appearance", &[]),
             page(SettingsTab::ProcessViewer, "Process Viewer", "developer", &[]),
             page(SettingsTab::Experimental, "Experimental", "experimental", &[]),
@@ -938,7 +871,7 @@ impl RustCord {
                 ui.add_space(12.0);
                 ui.horizontal(|ui| {
                     ui.add_space(12.0);
-                    ui.label(RichText::new(concat!("RustCord ", env!("CARGO_PKG_VERSION"))).size(12.0).color(t.text_muted));
+                    ui.label(RichText::new(concat!("Discord (Phoenix) ", env!("CARGO_PKG_VERSION"))).size(12.0).color(t.text_muted));
                 });
                 ui.add_space(16.0);
             });
@@ -992,7 +925,6 @@ impl RustCord {
                             SettingsTab::Developer => self.developer_tab(ui, &t),
                             SettingsTab::ProcessViewer => self.process_viewer_tab(ui, &t),
                             SettingsTab::Experimental => self.experimental_tab(ui, &t),
-                            SettingsTab::Plugins => self.plugins_tab(ui, &t),
                             SettingsTab::Themes => self.themes_tab(ui, &t),
                             SettingsTab::About => self.about_tab(ui, &t),
                         }
@@ -1182,7 +1114,7 @@ impl RustCord {
                     self.account_editor(ui, t, 4);
                 }
             }
-            note(ui, t, "One of these is this RustCord: logging it out signs you out here.");
+            note(ui, t, "One of these is this Discord (Phoenix): logging it out signs you out here.");
         }
 
         section(ui, t, 2, "Account Status");
@@ -1356,7 +1288,7 @@ impl RustCord {
             // The ways RustCord can answer (a security key or a texted code needs discord.com).
             let methods: Vec<String> = mfa["methods"].as_array().into_iter().flatten().filter_map(|m| m["type"].as_str()).filter(|k| matches!(*k, "totp" | "password" | "backup")).map(String::from).collect();
             if methods.is_empty() {
-                self.account_edit.error = Some("Discord wants a security key or a texted code for this, which RustCord can't do: make this change on discord.com.".into());
+                self.account_edit.error = Some("Discord wants a security key or a texted code for this, which Discord (Phoenix) can't do: make this change on discord.com.".into());
                 return;
             }
             self.account_edit.mfa_kind = methods[0].clone();
@@ -1523,7 +1455,7 @@ impl RustCord {
                             }
                         });
                         ui.add_space(6.0);
-                        ui.label(RichText::new("Changing your password logs your other devices out. RustCord stays signed in.").size(13.0).color(t.text_muted));
+                        ui.label(RichText::new("Changing your password logs your other devices out. Discord (Phoenix) stays signed in.").size(13.0).color(t.text_muted));
                     }
                     _ => {
                         ui.add(egui::Label::new(RichText::new(format!("Log out {}? Discord will ask you to verify it's you.", e.device_name)).size(14.0).color(t.text_normal)).wrap());
@@ -1628,14 +1560,14 @@ impl RustCord {
         self.proto_toggle(ui, t, &[8, 35], "Show my message content from Discoverable channels on web pages", "Allow message content that you send in Discoverable channels to appear on web pages. Admins of Discoverable servers control which channels are Discoverable. These messages will appear as you wrote them, but won't show your username.", true, true, true);
         self.proto_toggle(ui, t, &[19, 1], "Allow my voice to be recorded in Clips", "Allows your voice to be included when someone in the same voice channel uses Clips.", false, true, true);
         self.data_request(ui, t);
-        // RustCord's own: the registry behind the RustCord badge.
-        subheading(ui, t, "RustCord");
+        // Discord (Phoenix)'s own: the registry behind the client badge.
+        subheading(ui, t, "Discord (Phoenix)");
         let desc = if crate::registry::url().is_some() {
-            "Shows other RustCord users a RustCord badge on your profile, with how long you've used RustCord and whether you're on it now (not while you're Invisible), and shows you theirs. While on, RustCord tells RustCord's registry server every few minutes that you're using it, and asks it about the profiles you open; the server sees your IP address and a hash of your user ID, which anyone who knows your ID can work out. While off, RustCord doesn't contact it at all."
+            "Shows other Discord (Phoenix) users a Discord (Phoenix) badge on your profile, with how long you've used Discord (Phoenix) and whether you're on it now (not while you're Invisible), and shows you theirs. While on, Discord (Phoenix) tells the registry server every few minutes that you're using it, and asks it about the profiles you open; the server sees your IP address and a hash of your user ID, which anyone who knows your ID can work out. While off, Discord (Phoenix) doesn't contact it at all."
         } else {
-            "Shows other RustCord users a RustCord badge on your profile, with how long you've used RustCord and whether you're on it now. Badges are off in this build."
+            "Shows other Discord (Phoenix) users a Discord (Phoenix) badge on your profile, with how long you've used Discord (Phoenix) and whether you're on it now. Badges are off in this build."
         };
-        if let Some(v) = toggle_row(ui, t, "Show that I use RustCord", desc, self.prefs.share_rustcord) {
+        if let Some(v) = toggle_row(ui, t, "Show that I use Discord (Phoenix)", desc, self.prefs.share_rustcord) {
             self.prefs.share_rustcord = v;
             self.save_prefs();
             self.start_registry(true);
@@ -2310,7 +2242,7 @@ impl RustCord {
     fn appearance_tab(&mut self, ui: &mut Ui, t: &Theme) {
         let ready = matches!(self.api_results.get("us:settings"), Some(Ok(_)));
         section(ui, t, 0, "Theme");
-        let current = if self.rencord.theme.base.is_empty() { "dark".to_string() } else { self.rencord.theme.base.clone() };
+        let current = if self.theme_store.theme.base.is_empty() { "dark".to_string() } else { self.theme_store.theme.base.clone() };
         if let Some(v) = toggle_row(ui, t, "Same as Device Theme", "Match Windows' light or dark mode: the Light theme in light mode, your dark theme otherwise.", self.prefs.theme_follow_device) {
             self.prefs.theme_follow_device = v;
             if v && current != "light" {
@@ -2363,7 +2295,7 @@ impl RustCord {
         }
         // Discord's Nitro colour themes.
         subheading(ui, t, "Colour Themes");
-        note(ui, t, "Tints all of RustCord with one of Discord's gradients. The first one follows the theme you picked in Discord.");
+        note(ui, t, "Tints all of Discord (Phoenix) with one of Discord's gradients. The first one follows the theme you picked in Discord.");
         let choice = self.prefs.theme_color.clone();
         let account: Option<crate::style::Gradient> = match self.client_theme.preset.and_then(crate::style::gradient_preset) {
             Some(p) => Some(p.gradient()),
@@ -2404,7 +2336,7 @@ impl RustCord {
             self.save_prefs();
         }
         subheading(ui, t, "Zoom Level");
-        note(ui, t, "Make everything in RustCord bigger or smaller.");
+        note(ui, t, "Make everything in Discord (Phoenix) bigger or smaller.");
         let mut zoom = ui.ctx().zoom_factor() * 100.0;
         let r = ui.add(Slider::new(&mut zoom, 50.0..=200.0).clamping(egui::SliderClamping::Edits).step_by(10.0).suffix("%"));
         if r.drag_stopped() || (r.changed() && !r.dragged()) {
@@ -2413,13 +2345,13 @@ impl RustCord {
             self.save_prefs();
         }
         ui.add_space(12.0);
-        note(ui, t, "Custom themes and QuickCSS are under RustCord → Themes.");
+        note(ui, t, "Custom themes and QuickCSS are under Discord (Phoenix) → Themes.");
         if related(ui, t, "accessibility", "Accessibility", "Change saturation of colours, enable high-contrast mode and more") {
             self.go_settings(SettingsTab::Accessibility);
         }
 
         section(ui, t, 1, "App Icon");
-        note(ui, t, "RustCord has one app icon.");
+        note(ui, t, "Discord (Phoenix) has one app icon.");
 
         section(ui, t, 2, "Messages");
         subheading(ui, t, "Show images, videos and lolcats...");
@@ -2523,7 +2455,7 @@ impl RustCord {
         let (rect, _) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::hover());
         ui.painter().rect(rect, 8.0, t.input_bg, Stroke::new(1.0_f32, t.border_subtle));
         if ui.is_rect_visible(rect) {
-            const SAMPLE: &str = "Typing in RustCord can look like this!";
+            const SAMPLE: &str = "Typing in Discord (Phoenix) can look like this!";
             let now = ui.input(|i| i.time);
             let motion = super::animating();
             let total = SAMPLE.chars().count();
@@ -2702,7 +2634,7 @@ impl RustCord {
         }
         let stays = [5u32, 10, 15, 30, 60];
         let at = stays.iter().position(|s| *s == self.prefs.toast_seconds).unwrap_or(0);
-        if let Some(i) = marks_slider(ui, t, "Minimum notification duration", "Keep RustCord's pop-up messages (like \"Link copied.\") on screen for at least this long.", &["5s", "10s", "15s", "30s", "60s"], at) {
+        if let Some(i) = marks_slider(ui, t, "Minimum notification duration", "Keep Discord (Phoenix)'s pop-up messages (like \"Link copied.\") on screen for at least this long.", &["5s", "10s", "15s", "30s", "60s"], at) {
             self.prefs.toast_seconds = stays[i];
             self.save_prefs();
         }
@@ -2770,7 +2702,7 @@ impl RustCord {
 
         section(ui, t, general + 1, "Default Keybinds");
         use super::shortcuts::{groups, hint, key_text, COMBOS_TOGGLE, MAC};
-        note(ui, t, &format!("RustCord's built-in keyboard shortcuts. {} shows them anywhere.", hint(COMBOS_TOGGLE, MAC)));
+        note(ui, t, &format!("Discord (Phoenix)'s built-in keyboard shortcuts. {} shows them anywhere.", hint(COMBOS_TOGGLE, MAC)));
         for (name, list) in groups(MAC) {
             subheading(ui, t, name);
             for s in list {
@@ -2963,63 +2895,13 @@ impl RustCord {
         soon(ui, t, "Application Test Mode", "Enter your Discord application ID to enable test mode for that application.");
     }
 
-    // ---- RustCord ---------------------------------------------------------------
-
-    fn plugins_tab(&mut self, ui: &mut Ui, t: &Theme) {
-        heading(ui, t, "Rencord Plugins");
-        ui.label(
-            RichText::new("RustCord's built-in mod system. Plugins tagged \"Vencord port\" work like the Vencord plugin with the same name.")
-                .color(t.text_muted),
-        );
-        ui.add_space(12.0);
-
-        let mut toggles = Vec::new();
-        let mut changes = Vec::new();
-        for (i, e) in self.rencord.entries().iter().enumerate() {
-            Frame::none().fill(t.bg_secondary).rounding(8.0).inner_margin(14.0).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    ui.label(bold(e.meta.name).size(16.0).color(t.header_primary));
-                    if e.meta.vencord_equivalent.is_some() {
-                        ui.label(RichText::new(" Vencord port ").size(10.5).strong().color(Color32::WHITE).background_color(t.accent));
-                    }
-                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                        let mut on = e.enabled;
-                        if toggle_switch(ui, &mut on, t).changed() {
-                            toggles.push((i, on));
-                        }
-                    });
-                });
-                ui.label(RichText::new(e.meta.description).color(t.text_normal));
-                if let Some(c) = &e.crashed {
-                    ui.colored_label(t.danger, c);
-                }
-                ui.label(RichText::new(format!("by {}", e.meta.authors.join(", "))).size(11.5).color(t.text_muted));
-                if !e.settings.defs().is_empty() {
-                    CollapsingHeader::new(RichText::new("Settings").color(t.header_secondary)).id_salt(("plugin_settings", i)).show(ui, |ui| {
-                        for def in e.settings.defs() {
-                            if let Some(v) = setting_widget(ui, t, i, def, e.settings.get(def.key)) {
-                                changes.push((i, def.key, v));
-                            }
-                        }
-                    });
-                }
-            });
-            ui.add_space(8.0);
-        }
-        for (i, on) in toggles {
-            self.rencord.set_enabled(i, on);
-        }
-        for (i, key, value) in changes {
-            self.rencord.set_setting(i, key, value);
-        }
-    }
+    // ---- Discord (Phoenix) ------------------------------------------------------
 
     fn themes_tab(&mut self, ui: &mut Ui, t: &Theme) {
         heading(ui, t, "Themes");
         ui.label(
             RichText::new(
-                "Load a Vencord / BetterDiscord theme from a URL or a local .css file. RustCord applies the theme's \
+                "Load a Vencord / BetterDiscord theme from a URL or a local .css file. Discord (Phoenix) applies the theme's \
                  colour variables (--background-primary, --text-normal, --brand-experiment, …).",
             )
             .color(t.text_muted),
@@ -3051,7 +2933,7 @@ impl RustCord {
                 RichText::new(format!(
                     "Translated {} of {} color slots ({} CSS variables found).",
                     report.mapped.len(),
-                    rencord::theme::SLOTS.len(),
+                    crate::theme_css::SLOTS.len(),
                     report.variables_found
                 ))
                 .color(t.header_secondary),
@@ -3097,7 +2979,7 @@ impl RustCord {
             names.push(if listing { "Looking for cameras…".to_string() } else { "No camera found".to_string() });
         }
         let options: Vec<&str> = names.iter().map(String::as_str).collect();
-        if let Some(i) = choice_row(ui, t, "camera_device", "Camera", "The camera RustCord turns on in a call (the camera button in the call's controls).", &options, current) {
+        if let Some(i) = choice_row(ui, t, "camera_device", "Camera", "The camera Discord (Phoenix) turns on in a call (the camera button in the call's controls).", &options, current) {
             if let Some(d) = devices.get(i) {
                 self.voice_ui.prefs.camera_device = Some(d.id.clone());
                 self.voice_ui.prefs.camera_device_name = Some(d.name.clone());
@@ -3191,7 +3073,7 @@ impl RustCord {
             }
         }
         if self.voice_ui.prefs.push_to_talk && self.voice_ui.prefs.ptt_key == 0 {
-            note(ui, t, "Until a shortcut is set, RustCord keeps sending while you speak.");
+            note(ui, t, "Until a shortcut is set, Discord (Phoenix) keeps sending while you speak.");
         }
         ui.add_space(8.0);
     }
@@ -3283,7 +3165,7 @@ impl RustCord {
         ui.add_space(6.0);
         match self.voice_ui.mic_test.as_ref().and_then(|m| m.error()) {
             Some(e) => ui.label(RichText::new(e).size(13.0).color(t.danger)),
-            None => ui.label(RichText::new("Say something: RustCord plays your voice back the way others hear it. The bright part of the meter is what gets sent.").size(13.0).color(t.text_muted)),
+            None => ui.label(RichText::new("Say something: Discord (Phoenix) plays your voice back the way others hear it. The bright part of the meter is what gets sent.").size(13.0).color(t.text_muted)),
         };
 
         ui.add_space(18.0);
@@ -3344,7 +3226,7 @@ impl RustCord {
         subheading(ui, t, "Input Mode");
         let ptt = self.voice_ui.prefs.push_to_talk;
         for (on, title, desc) in [
-            (false, "Voice Activity", "RustCord sends while you speak, above the Input Sensitivity level."),
+            (false, "Voice Activity", "Discord (Phoenix) sends while you speak, above the Input Sensitivity level."),
             (true, "Push to Talk", "Your microphone is sent only while you hold the shortcut, in any app."),
         ] {
             if radio_row(ui, t, title, desc, ptt == on) && ptt != on {
@@ -3431,7 +3313,7 @@ impl RustCord {
             self.voice_ui.prefs.video_hardware_acceleration = v;
             self.voice_ui.changed();
         }
-        if let Some(v) = toggle_row(ui, t, "Debug logging", "Write more detail to RustCord's log file, for tracking down a problem.", self.prefs.debug_logging) {
+        if let Some(v) = toggle_row(ui, t, "Debug logging", "Write more detail to Discord (Phoenix)'s log file, for tracking down a problem.", self.prefs.debug_logging) {
             self.prefs.debug_logging = v;
             self.save_prefs();
         }
@@ -3547,11 +3429,7 @@ impl RustCord {
             });
         });
         ui.add_space(16.0);
-        ui.label("Discord (Phoenix) — a native Rust Discord client with Discord Phoenix's red icon, isolated data folders, and fluid Phoenix spring animations.");
-        ui.add_space(8.0);
-        ui.label(
-            "Rencord is the built-in mod system, inspired by Vencord. Turn its plugins on and off under Rencord Plugins.",
-        );
+        ui.label("Discord (Phoenix) — a lightweight, native Rust Discord client with Discord Phoenix's red icon, isolated data folders, automatic game detection, and fluid Phoenix spring animations.");
         ui.add_space(12.0);
         ui.label(
             RichText::new("Unofficial and not endorsed by Discord. Third-party clients are against Discord's Terms of Service; use at your own risk.").color(t.text_muted),
@@ -3559,13 +3437,13 @@ impl RustCord {
         divider(ui, t);
         subheading(ui, t, "Updates");
         let Some(updater) = &mut self.updater else {
-            note(ui, t, "Standalone Discord (Phoenix) build — runs independently alongside RustCord with its own settings, logins, and cache.");
+            note(ui, t, "Standalone Discord (Phoenix) build — runs with its own isolated settings, logins, and cache.");
             if secondary_button(ui, t, "Open Releases").clicked() {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(crate::updater::RELEASES_PAGE));
             }
             return;
         };
-        let desc = "New versions are downloaded in the background and installed for the next time RustCord starts. RustCord looks for them on GitHub a minute after it starts and every 6 hours.";
+        let desc = "New versions are downloaded in the background and installed for the next time Discord (Phoenix) starts. Discord (Phoenix) looks for them on GitHub a minute after it starts and every 6 hours.";
         if let Some(on) = toggle_row(ui, t, "Update automatically", desc, updater.enabled()) {
             updater.set_enabled(on);
         }
@@ -3587,16 +3465,16 @@ fn update_status(status: &crate::updater::Status, automatic: bool) -> (String, S
     use crate::updater::Status;
     let mb = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
     match status {
-        Status::Idle if automatic => (concat!("RustCord ", env!("CARGO_PKG_VERSION")).into(), "Not checked for a newer version yet.".into()),
-        Status::Idle => (concat!("RustCord ", env!("CARGO_PKG_VERSION")).into(), "Automatic updates are off.".into()),
+        Status::Idle if automatic => (concat!("Discord (Phoenix) ", env!("CARGO_PKG_VERSION")).into(), "Not checked for a newer version yet.".into()),
+        Status::Idle => (concat!("Discord (Phoenix) ", env!("CARGO_PKG_VERSION")).into(), "Automatic updates are off.".into()),
         Status::Checking => ("Checking for updates\u{2026}".into(), String::new()),
         Status::UpToDate(at) => {
             let clock = if super::hour24() { at.format("%H:%M") } else { at.format("%-I:%M %p") };
-            ("RustCord is up to date".into(), format!("Checked at {clock}."))
+            ("Discord (Phoenix) is up to date".into(), format!("Checked at {clock}."))
         }
-        Status::Downloading { version, done, total } => (format!("Downloading RustCord {version}\u{2026}"), format!("{:.1} of {:.1} MB", mb(*done), mb(*total))),
-        Status::Installing(version) => (format!("Installing RustCord {version}\u{2026}"), String::new()),
-        Status::Ready(version) => (format!("RustCord {version} is ready"), "It's installed and starts the next time RustCord does. Restart to use it now.".into()),
+        Status::Downloading { version, done, total } => (format!("Downloading Discord (Phoenix) {version}\u{2026}"), format!("{:.1} of {:.1} MB", mb(*done), mb(*total))),
+        Status::Installing(version) => (format!("Installing Discord (Phoenix) {version}\u{2026}"), String::new()),
+        Status::Ready(version) => (format!("Discord (Phoenix) {version} is ready"), "It's installed and starts the next time Discord (Phoenix) does. Restart to use it now.".into()),
         Status::Failed(e) => ("Couldn't update".into(), format!("{e}.")),
     }
 }

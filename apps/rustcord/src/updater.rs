@@ -19,10 +19,10 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 /// The latest published (not draft, not pre-release) release.
-const LATEST: &str = "https://api.github.com/repos/VRonGitHub/RustCord/releases/latest";
+const LATEST: &str = "https://api.github.com/repos/henrylokcw/Discord-Phoenix/releases/latest";
 /// Where installers are downloaded from (nothing else is run).
-const DOWNLOADS: &str = "https://github.com/VRonGitHub/RustCord/releases/download/";
-pub const RELEASES_PAGE: &str = "https://github.com/VRonGitHub/RustCord/releases";
+const DOWNLOADS: &str = "https://github.com/henrylokcw/Discord-Phoenix/releases/download/";
+pub const RELEASES_PAGE: &str = "https://github.com/henrylokcw/Discord-Phoenix/releases";
 const FIRST_CHECK: Duration = Duration::from_secs(60);
 const EVERY: Duration = Duration::from_secs(6 * 3600);
 const EXE: &str = "discord-phoenix.exe";
@@ -160,7 +160,7 @@ fn run(status: &Mutex<Status>, wake: &Receiver<()>, ctx: &eframe::egui::Context,
         set(Status::Checking);
         match runtime.block_on(update(&client, dir, &installed, &set)) {
             Ok(Some(version)) => {
-                log::info!("updater: RustCord {version} is installed and starts next time");
+                log::info!("updater: Discord (Phoenix) {version} is installed and starts next time");
                 installed = version.clone();
                 set(Status::Ready(version));
             }
@@ -192,21 +192,21 @@ async fn update(client: &reqwest::Client, dir: &Path, installed: &str, set: &imp
     if !newer(&version, installed) {
         return Ok(None);
     }
-    let name = format!("RustCordSetup-{version}.exe");
+    let name = format!("DiscordPhoenixSetup-{version}.exe");
     let asset = |file: &str| {
         release["assets"].as_array().into_iter().flatten().find(|a| a["name"] == file).and_then(|a| Some((a["browser_download_url"].as_str()?.to_string(), a["size"].as_u64().unwrap_or(0))))
     };
     let (Some((url, size)), Some((sum_url, _))) = (asset(&name), asset(&format!("{name}.sha256"))) else {
-        return Err(format!("RustCord {version} has no Windows installer yet"));
+        return Err(format!("Discord (Phoenix) {version} has no Windows installer yet"));
     };
     if !url.starts_with(DOWNLOADS) || !sum_url.starts_with(DOWNLOADS) {
-        return Err(format!("RustCord {version}'s installer isn't on RustCord's release page"));
+        return Err(format!("Discord (Phoenix) {version}'s installer isn't on Discord (Phoenix)'s release page"));
     }
-    let failed = |e: reqwest::Error| format!("Couldn't download RustCord {version} ({e})");
+    let failed = |e: reqwest::Error| format!("Couldn't download Discord (Phoenix) {version} ({e})");
     let sums = client.get(&sum_url).send().await.and_then(|r| r.error_for_status()).map_err(failed)?.text().await.map_err(failed)?;
-    let expected = sums.split_whitespace().next().filter(|h| h.len() == 64).ok_or(format!("RustCord {version}'s checksum file is unreadable"))?.to_ascii_lowercase();
+    let expected = sums.split_whitespace().next().filter(|h| h.len() == 64).ok_or(format!("Discord (Phoenix) {version}'s checksum file is unreadable"))?.to_ascii_lowercase();
 
-    log::info!("updater: downloading RustCord {version}");
+    log::info!("updater: downloading Discord (Phoenix) {version}");
     let file = std::env::temp_dir().join(&name);
     let mut response = client.get(&url).timeout(Duration::from_secs(30 * 60)).send().await.and_then(|r| r.error_for_status()).map_err(failed)?;
     let total = response.content_length().unwrap_or(size);
@@ -233,7 +233,7 @@ async fn update(client: &reqwest::Client, dir: &Path, installed: &str, set: &imp
         if got == expected {
             Ok(())
         } else {
-            Err(format!("RustCord {version}'s download was damaged (its checksum doesn't match)"))
+            Err(format!("Discord (Phoenix) {version}'s download was damaged (its checksum doesn't match)"))
         }
     }
     .await;
@@ -245,7 +245,7 @@ async fn update(client: &reqwest::Client, dir: &Path, installed: &str, set: &imp
     // The installer's silent mode: it keeps the shortcuts and the settings,
     // and moves the running program aside instead of closing it.
     set(Status::Installing(version.clone()));
-    log::info!("updater: installing RustCord {version}");
+    log::info!("updater: installing Discord (Phoenix) {version}");
     let mut setup = std::process::Command::new(&file);
     setup.arg("/S").arg("--dir").arg(dir);
     #[cfg(windows)]
@@ -257,8 +257,8 @@ async fn update(client: &reqwest::Client, dir: &Path, installed: &str, set: &imp
     let _ = std::fs::remove_file(&file);
     match result {
         Ok(s) if s.success() => Ok(Some(version)),
-        Ok(s) => Err(format!("RustCord {version}'s installer failed (exit code {})", s.code().unwrap_or(-1))),
-        Err(e) => Err(format!("Couldn't start RustCord {version}'s installer ({e})")),
+        Ok(s) => Err(format!("Discord (Phoenix) {version}'s installer failed (exit code {})", s.code().unwrap_or(-1))),
+        Err(e) => Err(format!("Couldn't start Discord (Phoenix) {version}'s installer ({e})")),
     }
 }
 
