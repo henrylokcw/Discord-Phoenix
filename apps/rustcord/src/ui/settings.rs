@@ -3471,44 +3471,105 @@ impl RustCord {
         divider(ui, t);
         subheading(ui, t, "Updates");
         let Some(updater) = &mut self.updater else {
-            note(ui, t, "Standalone Discord (Phoenix) build — runs with its own isolated settings, logins, and cache.");
+            note(ui, t, "Check GitHub for the latest Discord (Phoenix) release.");
             if secondary_button(ui, t, "Open Releases").clicked() {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(crate::updater::RELEASES_PAGE));
             }
             return;
         };
-        let desc = "New versions are downloaded in the background and installed for the next time Discord (Phoenix) starts. Discord (Phoenix) looks for them on GitHub a minute after it starts and every 6 hours.";
-        if let Some(on) = toggle_row(ui, t, "Update automatically", desc, updater.enabled()) {
-            updater.set_enabled(on);
+        if cfg!(windows) {
+            let desc = "Checks GitHub for newer releases a minute after Discord (Phoenix) starts and every 6 hours, then lets you click Update here.";
+            if let Some(on) = toggle_row(ui, t, "Check for updates automatically", desc, updater.auto_check()) {
+                updater.set_auto_check(on);
+            }
         }
         let status = updater.status();
-        let ready = matches!(status, crate::updater::Status::Ready(_));
-        let (title, desc) = update_status(&status, updater.enabled());
-        if button_row(ui, t, &title, &desc, if ready { "Restart" } else { "Check for Updates" }, ButtonKind::Secondary) && !status.busy() {
-            if ready {
-                self.install_update(ui.ctx());
-            } else {
-                updater.check_now();
+        let (title, desc) = update_status(&status);
+        match status {
+            crate::updater::Status::Available(info) => {
+                if button_row(ui, t, &title, &desc, "Update", ButtonKind::Primary) {
+                    if info.can_self_update() {
+                        updater.install_now(info.clone());
+                    } else {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(&info.html_url));
+                    }
+                }
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    if secondary_button(ui, t, "Check Again").clicked() {
+                        updater.check_now();
+                    }
+                    if secondary_button(ui, t, "Release Notes").clicked() {
+                        ui.ctx().open_url(egui::OpenUrl::new_tab(&info.html_url));
+                    }
+                });
+            }
+            crate::updater::Status::Ready(_) => {
+                if button_row(ui, t, &title, &desc, "Restart to Update", ButtonKind::Primary) {
+                    self.install_update(ui.ctx());
+                }
+            }
+            crate::updater::Status::Downloading { done, total, .. } => {
+                let _ = button_row(ui, t, &title, &desc, "Downloading\u{2026}", ButtonKind::Secondary);
+                let frac = if total > 0 { (done as f32 / total as f32).clamp(0.0, 1.0) } else { 0.0 };
+                let (bar, _) = ui.allocate_exact_size(vec2(ui.available_width(), 6.0), Sense::hover());
+                ui.painter().rect_filled(bar, 3.0, overlay(0.16));
+                if frac > 0.0 {
+                    let fill = Rect::from_min_size(bar.min, vec2(bar.width() * frac, bar.height()));
+                    ui.painter().rect_filled(fill, 3.0, BRAND);
+                }
+                ui.add_space(12.0);
+            }
+            crate::updater::Status::Checking => {
+                let _ = button_row(ui, t, &title, &desc, "Checking\u{2026}", ButtonKind::Secondary);
+            }
+            crate::updater::Status::Installing(_) => {
+                let _ = button_row(ui, t, &title, &desc, "Installing\u{2026}", ButtonKind::Secondary);
+            }
+            crate::updater::Status::Idle | crate::updater::Status::UpToDate(_) | crate::updater::Status::Failed(_) => {
+                if button_row(ui, t, &title, &desc, "Check for Updates", ButtonKind::Secondary) {
+                    updater.check_now();
+                }
+                if secondary_button(ui, t, "Open Releases").clicked() {
+                    ui.ctx().open_url(egui::OpenUrl::new_tab(crate::updater::RELEASES_PAGE));
+                }
             }
         }
     }
 }
 
 /// Settings → About's line about updates: (title, description).
-fn update_status(status: &crate::updater::Status, automatic: bool) -> (String, String) {
+fn update_status(status: &crate::updater::Status) -> (String, String) {
     use crate::updater::Status;
     let mb = |bytes: u64| bytes as f64 / (1024.0 * 1024.0);
     match status {
-        Status::Idle if automatic => (concat!("Discord (Phoenix) ", env!("CARGO_PKG_VERSION")).into(), "Not checked for a newer version yet.".into()),
-        Status::Idle => (concat!("Discord (Phoenix) ", env!("CARGO_PKG_VERSION")).into(), "Automatic updates are off.".into()),
-        Status::Checking => ("Checking for updates\u{2026}".into(), String::new()),
+        Status::Idle => (
+            concat!("Discord (Phoenix) ", env!("CARGO_PKG_VERSION")).into(),
+            "Click Check for Updates to look for a newer release on GitHub.".into(),
+        ),
+        Status::Checking => ("Checking GitHub for updates\u{2026}".into(), String::new()),
         Status::UpToDate(at) => {
             let clock = if super::hour24() { at.format("%H:%M") } else { at.format("%-I:%M %p") };
-            ("Discord (Phoenix) is up to date".into(), format!("Checked at {clock}."))
+            ("Discord (Phoenix) is up to date".into(), format!("Version {} \u{2022} Checked at {clock}.", env!("CARGO_PKG_VERSION")))
         }
-        Status::Downloading { version, done, total } => (format!("Downloading Discord (Phoenix) {version}\u{2026}"), format!("{:.1} of {:.1} MB", mb(*done), mb(*total))),
-        Status::Installing(version) => (format!("Installing Discord (Phoenix) {version}\u{2026}"), String::new()),
-        Status::Ready(version) => (format!("Discord (Phoenix) {version} is ready"), "It's installed and starts the next time Discord (Phoenix) does. Restart to use it now.".into()),
+        Status::Available(info) => {
+            let size = if info.exe_size > 0 { format!(" ({:.1} MB)", mb(info.exe_size)) } else { String::new() };
+            let detail = if info.can_self_update() {
+                format!("Version {} is available on GitHub{size}. Click Update to download and install it.", info.version)
+            } else {
+                format!("Version {} is available on GitHub. Click Update to open the release page.", info.version)
+            };
+            (format!("Update available: {}", info.tag), detail)
+        }
+        Status::Downloading { version, done, total } => {
+            let pct = if *total > 0 { (*done * 100 / *total).min(100) } else { 0 };
+            (format!("Downloading Discord (Phoenix) {version}\u{2026}"), format!("{:.1} of {:.1} MB ({pct}%)", mb(*done), mb(*total)))
+        }
+        Status::Installing(version) => (format!("Installing Discord (Phoenix) {version}\u{2026}"), "Replacing executable in place.".into()),
+        Status::Ready(version) => (
+            format!("Discord (Phoenix) {version} is ready"),
+            "Update installed. Restart Discord (Phoenix) to switch to the new version.".into(),
+        ),
         Status::Failed(e) => ("Couldn't update".into(), format!("{e}.")),
     }
 }

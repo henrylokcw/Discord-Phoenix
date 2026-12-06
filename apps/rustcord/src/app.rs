@@ -1123,7 +1123,7 @@ impl RustCord {
     /// new version.
     pub fn restart(&mut self, ctx: &egui::Context) {
         if let Some(exe) = self.updater.as_ref().map(|u| u.exe()).or_else(|| std::env::current_exe().ok()) {
-            let args: Vec<String> = std::env::args().skip(1).collect();
+            let args: Vec<String> = std::env::args().skip(1).filter(|a| crate::deeplink::parse_url(a).is_none()).collect();
             let mut cmd = std::process::Command::new(exe);
             cmd.args(args).env_remove("RUSTCORD_KEEP_OTHERS");
             match cmd.spawn() {
