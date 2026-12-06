@@ -13,7 +13,6 @@ Built on [RustCord](https://github.com/VRonGitHub/RustCord) — no Electron, no 
 <a href="#showcase">✨ Showcase</a> •
 <a href="#quick-start">🛠️ Quick Start</a> •
 <a href="#features">📋 Features</a> •
-<a href="#themes">🎨 Themes</a> •
 <a href="#architecture">🏗️ Architecture</a>
 
 [![Release](https://img.shields.io/github/v/release/henrylokcw/Discord-Phoenix?label=release&color=ED4245)](https://github.com/henrylokcw/Discord-Phoenix/releases)
@@ -89,7 +88,6 @@ RustCord into Applications. One app for Apple Silicon and Intel Macs, macOS 11 o
 - 🚀 **Fast:** your servers are on screen about a third of a second after you start it.
 - 🎨 **Looks like Discord:** Discord's layout, icons, font, colours, Nitro gradient themes and menus, rebuilt natively.
 - 🎙️ **Voice, video and Go Live:** calls with noise suppression and echo cancellation, camera, screen sharing up to 60 fps, soundboard.
-- 🎨 **Themes:** Vencord/BetterDiscord CSS color theme translation plus QuickCSS.
 - 🔒 **Private:** no telemetry, no tracking calls, your token stays in your system's credential store.
 - 🖥️ **Windows, Linux and macOS:** a Windows installer, and experimental Linux and macOS builds.
 
@@ -270,16 +268,10 @@ GitHub uses for the releases, and starts the app on a Mac to check it.
 
 - Discord's Dark, Ash and Onyx themes, your account's Nitro client theme and every Nitro gradient preset
 - Discord's font (gg sans), icons and layout sizes, including a resizable sidebar
-- Vencord and BetterDiscord CSS colour themes and QuickCSS under **Settings → Discord (Phoenix) → Themes**
 
 </details>
 
 Not yet: Activities, and bookmarks, reminders and apps (no public API for them).
-
-<a id="themes"></a>
-## 🎨 Themes
-
-**Settings → Discord (Phoenix) → Themes** takes a Vencord/BetterDiscord theme URL or a local `.css` file, plus QuickCSS. Discord (Phoenix) resolves the theme's CSS variables and maps its colours onto its native palette (layout rules, fonts and background images don't carry over).
 
 <a id="privacy"></a>
 ## 🔒 Privacy and security
@@ -385,13 +377,6 @@ ever sees it.
 Both, as experimental builds (see [Downloads](#downloads)), macOS on Apple Silicon and Intel.
 Everything but Go Live screen sharing and the camera; on macOS also no video attachments,
 desktop notifications or spell checking yet.
-
-</details>
-
-<details>
-<summary><b>Can I use Vencord/BetterDiscord themes?</b></summary>
-
-Yes — Vencord/BetterDiscord CSS themes and QuickCSS work for colours under **Settings → Discord (Phoenix) → Themes**. Web-bundle plugins (Vencord/Rencord plugins) are not included.
 
 </details>
 

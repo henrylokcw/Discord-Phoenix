@@ -484,6 +484,8 @@ pub struct LocalPrefs {
     /// Register Discord (Phoenix) as the `discord://` protocol handler so
     /// browser invite and channel links open in this app.
     pub register_discord_links: bool,
+    /// Base appearance: "dark" (default), "light", "ash" or "onyx".
+    pub base_theme: String,
 }
 
 /// Settings → Experimental: RustCord features still being tried out.
@@ -573,6 +575,7 @@ impl Default for LocalPrefs {
             experiments: Experiments::default(),
             trusted_domains: Vec::new(),
             register_discord_links: true,
+            base_theme: "dark".into(),
         }
     }
 }

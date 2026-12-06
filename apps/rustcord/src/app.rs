@@ -4,7 +4,6 @@
 use crate::backend::{Backend, Command, Event};
 use crate::store::Store;
 use crate::style::{self, Theme};
-use crate::theme_css::{ThemeStore, Translation};
 use discord::gateway::GatewayEvent;
 use discord::model::{
     AllowedMentions, Id, LocalMeta, Message, MessageReference, OutgoingMessage, ReactionEmoji,
@@ -62,7 +61,6 @@ pub enum SettingsTab {
     Developer,
     ProcessViewer,
     Experimental,
-    Themes,
     About,
 }
 
@@ -83,9 +81,6 @@ pub struct EditState {
 
 /// Stand-in "server" ID for the Favourites server (no real guild has it).
 pub const FAVORITES: Id = Id(1);
-
-/// Why a plain-http theme isn't loaded: anyone on the network could swap it.
-const THEME_HTTPS_ONLY: &str = "Themes load over https:// only (a plain http:// link could be changed on its way to you).";
 
 /// A place in the app, for back / forward.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -135,14 +130,8 @@ pub struct RustCord {
     pub login: LoginState,
 
     pub store: Store,
-    pub theme_store: ThemeStore,
 
     pub theme: Theme,
-    pub theme_css: String,
-    pub theme_report: Option<Translation>,
-    pub theme_status: String,
-    pub theme_input: String,
-    pub quick_css_input: String,
 
     pub current_guild: Option<Id>,
     pub current_channel: Option<Id>,
@@ -574,7 +563,6 @@ impl RustCord {
 
         let config_dir = directories::ProjectDirs::from("dev", "DiscordPhoenix", "DiscordPhoenix")
             .map(|d| d.config_dir().to_path_buf());
-        let theme_store = ThemeStore::load(config_dir.as_deref());
         let frequent = crate::features::load_frequent(config_dir.as_deref());
         let blocked_notice = !config_dir.as_ref().is_some_and(|d| d.join("blocked-notice-dismissed").exists());
         let expanded_folders = crate::features::load_open_folders(config_dir.as_deref());
@@ -602,12 +590,6 @@ impl RustCord {
             login: LoginState::default(),
             store: Store::default(),
             theme: Theme::default(),
-            theme_css: String::new(),
-            theme_report: None,
-            theme_status: String::new(),
-            theme_input: theme_store.theme.source.clone().unwrap_or_default(),
-            quick_css_input: theme_store.theme.quick_css.clone(),
-            theme_store,
             current_guild: None,
             current_channel: None,
             last_channel: nav.as_ref().map(|n| n.last_channel.iter().copied().collect()).unwrap_or_default(),
@@ -809,7 +791,7 @@ impl RustCord {
             profile_invites: Vec::new(),
         };
 
-        app.restore_theme();
+        app.apply_theme();
         log::info!("startup: window up {} ms after start", crate::diagnostics::ms_since_start());
 
         // Downloaded copies of videos that could not be streamed last time.
@@ -1647,14 +1629,6 @@ impl RustCord {
                     }
                 }
             }
-            Event::Theme { source, result } => match result {
-                Ok(css) => {
-                    self.theme_css = css;
-                    self.theme_status = format!("Loaded {source}");
-                    self.apply_theme();
-                }
-                Err(e) => self.theme_status = format!("Couldn't load {source}: {e}"),
-            },
             Event::Rpc(e) => {
                 match e {
                     crate::rpc::RpcEvent::Activity { socket, client_id, activity: Some(a) } => {
@@ -3150,93 +3124,24 @@ impl RustCord {
 
     // ---- themes -------------------------------------------------------------
 
-    fn restore_theme(&mut self) {
-        match self.theme_store.theme.source.clone() {
-            Some(src) if src.starts_with("https://") => {
-                self.theme_status = format!("Loading {src}…");
-                self.backend.send(Command::FetchTheme(src));
-                self.apply_theme();
-            }
-            Some(src) if src.starts_with("http://") => {
-                self.theme_status = THEME_HTTPS_ONLY.into();
-                self.apply_theme();
-            }
-            Some(src) => self.load_theme_file(&src),
-            None => self.apply_theme(),
-        }
-    }
-
-    pub fn load_theme_source(&mut self, src: String) {
-        let src = src.trim().to_string();
-        if src.is_empty() {
-            return;
-        }
-        if src.starts_with("http://") {
-            self.theme_status = THEME_HTTPS_ONLY.into();
-            return;
-        }
-        self.theme_store.theme.source = Some(src.clone());
-        self.theme_store.save();
-        if src.starts_with("https://") {
-            self.theme_status = format!("Loading {src}…");
-            self.backend.send(Command::FetchTheme(src));
-        } else {
-            self.load_theme_file(&src);
-        }
-    }
-
-    fn load_theme_file(&mut self, path: &str) {
-        match std::fs::read_to_string(path) {
-            Ok(css) => {
-                self.theme_css = css;
-                self.theme_status = format!("Loaded {path}");
-            }
-            Err(e) => self.theme_status = format!("Couldn't read {path}: {e}"),
-        }
-        self.apply_theme();
-    }
-
-    pub fn clear_theme(&mut self) {
-        self.theme_store.theme.source = None;
-        self.theme_store.save();
-        self.theme_css.clear();
-        self.theme_input.clear();
-        self.theme_status = "Using the default theme.".into();
-        self.apply_theme();
-    }
-
-    pub fn save_quick_css(&mut self) {
-        self.theme_store.theme.quick_css = self.quick_css_input.clone();
-        self.theme_store.save();
-        self.apply_theme();
-    }
-
     pub fn apply_theme(&mut self) {
-        let base = if self.theme_store.theme.base.is_empty() { "dark".to_string() } else { self.theme_store.theme.base.clone() };
-        let css = format!("{}\n{}", self.theme_css, self.theme_store.theme.quick_css);
-        if css.trim().is_empty() {
-            self.theme = Theme::preset(&base);
-            self.theme_report = None;
-            // The Nitro colour theme: Discord (Phoenix)'s own pick (Settings → Appearance),
-            // else your account's (a Discord preset or your custom gradient).
-            let account_preset = self.client_theme.preset.and_then(crate::style::gradient_preset);
-            let preset = match self.prefs.theme_color.as_deref() {
-                Some(c) => c.strip_prefix("preset:").and_then(|id| id.parse().ok()).and_then(crate::style::gradient_preset),
-                None => account_preset,
-            };
-            let colors: Vec<egui::Color32> = self.client_theme.colors.iter().filter_map(|c| crate::style::parse_hex(c)).collect();
-            if let Some(p) = preset {
-                // Light presets use Discord's light theme.
-                let base = if p.light { "light" } else { base.as_str() };
-                self.theme = Theme::preset(base).with_preset(p);
-            } else if self.prefs.theme_color.is_none() && !colors.is_empty() {
-                // (Without a base mix in the settings: 85, what Discord gives this theme.)
-                self.theme = self.theme.clone().with_client_theme(&colors, self.client_theme.angle, self.client_theme.base_mix.unwrap_or(85.0));
-            }
-        } else {
-            let report = crate::theme_css::translate(&css);
-            self.theme = Theme::from_palette(&base, &report.palette);
-            self.theme_report = Some(report);
+        let base = if self.prefs.base_theme.is_empty() { "dark".to_string() } else { self.prefs.base_theme.clone() };
+        self.theme = Theme::preset(&base);
+        // The Nitro colour theme: Discord (Phoenix)'s own pick (Settings → Appearance),
+        // else your account's (a Discord preset or your custom gradient).
+        let account_preset = self.client_theme.preset.and_then(crate::style::gradient_preset);
+        let preset = match self.prefs.theme_color.as_deref() {
+            Some(c) => c.strip_prefix("preset:").and_then(|id| id.parse().ok()).and_then(crate::style::gradient_preset),
+            None => account_preset,
+        };
+        let colors: Vec<egui::Color32> = self.client_theme.colors.iter().filter_map(|c| crate::style::parse_hex(c)).collect();
+        if let Some(p) = preset {
+            // Light presets use Discord's light theme.
+            let base = if p.light { "light" } else { base.as_str() };
+            self.theme = Theme::preset(base).with_preset(p);
+        } else if self.prefs.theme_color.is_none() && !colors.is_empty() {
+            // (Without a base mix in the settings: 85, what Discord gives this theme.)
+            self.theme = self.theme.clone().with_client_theme(&colors, self.client_theme.angle, self.client_theme.base_mix.unwrap_or(85.0));
         }
         if self.prefs.saturation < 0.995 {
             self.theme = self.theme.clone().saturated(self.prefs.saturation);
@@ -3369,7 +3274,7 @@ impl RustCord {
         }
         self.device_theme_at = Some(Instant::now());
         let light = crate::tray::system_light_theme();
-        let current = if self.theme_store.theme.base.is_empty() { "dark" } else { self.theme_store.theme.base.as_str() };
+        let current = if self.prefs.base_theme.is_empty() { "dark" } else { self.prefs.base_theme.as_str() };
         let want = if light {
             "light".to_string()
         } else if current == "light" {
@@ -3382,10 +3287,10 @@ impl RustCord {
         }
     }
 
-    /// Switch between Discord's Dark / Ash / Onyx.
+    /// Switch between Discord's Dark / Ash / Onyx / Light.
     pub fn set_base_theme(&mut self, base: &str) {
-        self.theme_store.theme.base = base.to_string();
-        self.theme_store.save();
+        self.prefs.base_theme = base.to_string();
+        self.save_prefs();
         self.apply_theme();
     }
 }

@@ -83,8 +83,7 @@ jobs:
           ## Discord (Phoenix) $tag
 
           ### Changes
-          - **In-App GitHub Updater (Settings → About):** Added a **Check for Updates** button that queries GitHub Releases (supporting ``v*-phoenix`` tags) and displays an **Update** button whenever a newer release is available.
-          - **One-Click Standalone Self-Update:** Clicking **Update** on Windows downloads the latest ``discord-phoenix.exe`` with live progress, verifies its SHA-256 checksum, swaps the binary in place safely, and lets you click **Restart to Update**.
+          - **Removed Vencord/BetterDiscord CSS Themes Feature:** Removed the **Themes** tab from Settings, QuickCSS, and the CSS theme fetcher/translator while keeping Discord's native Light, Ash, Dark, Onyx, and Nitro colour themes under **Settings → Appearance**.
 
           ### Download
           - Run ``discord-phoenix.exe`` directly (Windows 10/11 x64, no admin required).

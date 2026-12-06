@@ -105,7 +105,6 @@ pub enum Command {
     FetchMentions,
     /// Trending GIFs (None) or a GIF search.
     FetchGifs(Option<String>),
-    FetchTheme(String),
     /// Quests + Orbs balance.
     FetchQuests,
     /// Accept a quest (with its sealed traffic metadata), then refresh.
@@ -213,7 +212,6 @@ pub enum Event {
     /// A controller action Spotify refused.
     SpotifyFailed(String),
     Error(String),
-    Theme { source: String, result: Result<String, String> },
     Profile { user: Id, guild: Option<Id>, result: Result<UserProfile, String> },
     /// A DM channel object to switch to.
     DmOpened(serde_json::Value),
@@ -1751,72 +1749,8 @@ async fn run(mut rx: UnboundedReceiver<Command>, base: Emitter) {
                     em.emit(Event::Bytes { url, result });
                 });
             }
-            Command::FetchTheme(url) => spawn_theme_fetch(http.plain_client().clone(), url, em.clone()),
         }
     }
-}
-
-pub fn spawn_theme_fetch(client: reqwest::Client, url: String, em: Emitter) {
-    tokio::spawn(async move {
-        let result = fetch_theme(&client, &url).await;
-        em.emit(Event::Theme { source: url, result });
-    });
-}
-
-/// GitHub "blob" page URLs → raw file URLs.
-fn normalize_theme_url(url: &str) -> String {
-    let url = url.trim();
-    if let Some(rest) = url.strip_prefix("https://github.com/") {
-        let parts: Vec<&str> = rest.splitn(4, '/').collect();
-        if parts.len() == 4 && parts[2] == "blob" {
-            return format!("https://raw.githubusercontent.com/{}/{}/{}", parts[0], parts[1], parts[3]);
-        }
-    }
-    url.to_string()
-}
-
-/// A theme file over this size isn't a theme (and isn't read further).
-const THEME_MAX_BYTES: usize = 2 * 1024 * 1024;
-
-async fn fetch_text(client: &reqwest::Client, url: &str) -> Result<String, String> {
-    if !url.starts_with("https://") {
-        return Err("only https:// links are loaded".into());
-    }
-    let resp = client.get(url).send().await.map_err(|e| e.without_url().to_string())?;
-    let mut resp = resp.error_for_status().map_err(|e| e.without_url().to_string())?;
-    let mut body = Vec::new();
-    while let Some(chunk) = resp.chunk().await.map_err(|e| e.without_url().to_string())? {
-        body.extend_from_slice(&chunk);
-        if body.len() > THEME_MAX_BYTES {
-            return Err(format!("the file is over {} MB, too big for a theme", THEME_MAX_BYTES / (1024 * 1024)));
-        }
-    }
-    Ok(String::from_utf8_lossy(&body).into_owned())
-}
-
-/// Fetch a theme and (up to a few levels of) its `@import`s. Imports come
-/// first so the theme's own variables override them.
-async fn fetch_theme(client: &reqwest::Client, url: &str) -> Result<String, String> {
-    let root = fetch_text(client, &normalize_theme_url(url)).await?;
-    let mut queue: VecDeque<(String, u8)> = crate::theme_css::extract_imports(&root)
-        .into_iter()
-        .map(|u| (u, 1))
-        .collect();
-    let mut imported = Vec::new();
-    while let Some((u, depth)) = queue.pop_front() {
-        if imported.len() >= 12 || u.contains("fonts.googleapis.com") {
-            continue;
-        }
-        if let Ok(css) = fetch_text(client, &u).await {
-            if depth < 3 {
-                queue.extend(crate::theme_css::extract_imports(&css).into_iter().map(|x| (x, depth + 1)));
-            }
-            imported.push(css);
-        }
-    }
-    imported.reverse();
-    imported.push(root);
-    Ok(imported.join("\n"))
 }
 
 /// An account change; see [`Command::Account`].

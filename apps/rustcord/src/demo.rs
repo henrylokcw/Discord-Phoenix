@@ -2,7 +2,7 @@
 //! can be tried without an account. Everything flows through the same
 //! gateway-event code paths as the real client.
 
-use crate::backend::{spawn_theme_fetch, Command, Emitter, Event};
+use crate::backend::{Command, Emitter, Event};
 use discord::gateway::GatewayEvent;
 use discord::model::{Id, Message};
 use serde::Deserialize;
@@ -579,7 +579,7 @@ fn script(channel: u64) -> &'static [(u64, &'static str)] {
         C_GENERAL => &[
             (FERRIS, "Welcome to **Discord (Phoenix)** 🔥 a native Discord client written in Rust. No Electron, no web runtime."),
             (CLIPPY, "It looks like you're trying to chat. Would you like help with that?"),
-            (CORRO, "Open ⚙️ → *Themes* to customize colors with CSS variables and QuickCSS."),
+            (CORRO, "Open ⚙️ → *Appearance* to switch between Light, Ash, Dark, Onyx, and Nitro colour themes."),
             (FERRIS, "Markdown works: *italics*, __underline__, ~~strike~~, `inline code`, ||spoilers (click me)|| and [masked links](https://www.rust-lang.org)."),
             (CLIPPY, "```rust\nfn main() {\n    println!(\"Hello from Discord (Phoenix)!\");\n}\n```"),
             (CORRO, "> quotes render too\n- and so do\n- bullet lists\n-# and subtext"),
@@ -639,9 +639,7 @@ fn script(channel: u64) -> &'static [(u64, &'static str)] {
             (FERRIS, "Discord (Phoenix) runs natively with low memory usage and fast startup."),
         ],
         C_THEMES => &[
-            (CLIPPY, "Themes: ⚙ → **Themes**, then paste a Vencord/BetterDiscord theme URL."),
-            (CLIPPY, "Discord (Phoenix) can't run CSS, but it translates the theme's color variables (`--background-primary`, `--text-normal`, `--brand-experiment`, …) into native colors."),
-            (FERRIS, "QuickCSS works the same way: `:root { --brand-experiment: #e8590c; }`"),
+            (CLIPPY, "Switch between Discord's Light, Ash, Dark, Onyx, and Nitro colour themes in ⚙ → **Appearance**."),
         ],
         DM_FERRIS => &[
             (FERRIS, "hey! this is a DM. In demo mode everything is simulated locally 🦀"),
@@ -802,7 +800,6 @@ async fn live_script(em: Emitter, ids: Arc<IdGen>, state: Arc<DemoState>) {
 pub async fn run(mut rx: UnboundedReceiver<Command>, em: Emitter) {
     let ids = Arc::new(IdGen(AtomicU64::new(0)));
     let state = Arc::new(DemoState::default());
-    let client = reqwest::Client::new();
     let mut started = false;
     // "Show that I use RustCord", as the pretend registry last heard it.
     let mut registry_share = true;
@@ -948,7 +945,6 @@ pub async fn run(mut rx: UnboundedReceiver<Command>, em: Emitter) {
                 let id = 3000 + user.0;
                 em.emit(Event::DmOpened(json!({ "id": id.to_string(), "type": 1, "recipients": [crate::demo::user(user.0)] })));
             }
-            Command::FetchTheme(url) => spawn_theme_fetch(client.clone(), url, em.clone()),
             Command::SubscribeMembers { guild, .. } => {
                 dispatch(&em, "GUILD_MEMBER_LIST_UPDATE", member_list(guild.0));
             }

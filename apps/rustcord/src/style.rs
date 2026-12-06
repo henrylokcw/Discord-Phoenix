@@ -1,7 +1,6 @@
 //! Native palette (defaults match Discord's dark theme) and font setup.
 
 use eframe::egui::{self, Color32, FontData, FontDefinitions, FontFamily, Rounding, Stroke, Visuals};
-use crate::theme_css::Palette;
 
 #[derive(Clone, Debug)]
 pub struct Theme {
@@ -578,25 +577,6 @@ impl Theme {
         let mut t = self.mixed(base, text, 50.0, 38.0);
         t.gradient = Some(p.gradient());
         t.overlays = Overlays::preset(light);
-        t
-    }
-
-    /// `base` preset with every slot the translated palette provides replaced.
-    pub fn from_palette(base: &str, p: &Palette) -> Self {
-        let mut t = Self::preset(base);
-        let get = |slot: &str| p.get(slot).map(|[r, g, b, a]| rgba(r, g, b, a));
-        // Surfaces must be opaque: there's nothing behind the window to blend with.
-        let opaque = |slot: &str| p.get(slot).map(|[r, g, b, _]| Color32::from_rgb(r, g, b));
-        macro_rules! set {
-            (opaque: $($f:ident),*) => { $( if let Some(c) = opaque(stringify!($f)) { t.$f = c; } )* };
-            ($($f:ident),*) => { $( if let Some(c) = get(stringify!($f)) { t.$f = c; } )* };
-        }
-        set!(opaque: bg_primary, bg_secondary, bg_secondary_alt, bg_tertiary, bg_floating, input_bg);
-        set!(
-            bg_hover, bg_selected, bg_message_hover, bg_mentioned, text_normal, text_muted,
-            header_primary, header_secondary, interactive_normal, interactive_hover,
-            interactive_active, interactive_muted, text_link, accent, danger
-        );
         t
     }
 

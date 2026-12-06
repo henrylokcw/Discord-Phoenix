@@ -1,7 +1,7 @@
 //! User Settings, laid out like Discord's own (2026) settings window: your
 //! card and a search box at the top of the sidebar, then General, Billing,
 //! Experience, Games & Apps and Other sections, Discord (Phoenix)'s own pages
-//! (Themes, Process Viewer, Experimental, About) and Log Out.
+//! (Process Viewer, Experimental, About) and Log Out.
 //!
 //! Settings that belong to your Discord account are read from and written to
 //! `GET/PATCH /users/@me/settings` (so they match the official apps), or, for
@@ -13,7 +13,7 @@ use super::paint_avatar;
 use crate::app::{RustCord, SettingsTab};
 use crate::style::{icon, icon_font, overlay, Theme};
 use eframe::egui::{
-    self, pos2, vec2, Align, Align2, Button, CollapsingHeader, Color32, ComboBox, FontId, Frame, Grid, Key, Layout, Margin, Order, Rect, RichText,
+    self, pos2, vec2, Align, Align2, Button, Color32, ComboBox, FontId, Frame, Grid, Key, Layout, Margin, Order, Rect, RichText,
     ScrollArea, Sense, Slider, Stroke, TextEdit, Ui,
 };
 use discord::model::Id;
@@ -57,11 +57,6 @@ const LOCALES: &[(&str, &str)] = &[
     ("zh-TW", "繁體中文"),
     ("ko", "한국어"),
 ];
-
-fn swatch(ui: &mut Ui, [r, g, b, a]: [u8; 4]) {
-    let (rect, _) = ui.allocate_exact_size(vec2(18.0, 18.0), Sense::hover());
-    ui.painter().rect_filled(rect, 4.0, crate::style::rgba(r, g, b, a));
-}
 
 fn strong(size: f32) -> FontId {
     FontId::new(size, egui::FontFamily::Name(crate::style::BOLD.into()))
@@ -526,7 +521,6 @@ const NAV: &[(&str, &[Page])] = &[
     (
         "Discord (Phoenix)",
         &[
-            page(SettingsTab::Themes, "Themes", "appearance", &[]),
             page(SettingsTab::ProcessViewer, "Process Viewer", "developer", &[]),
             page(SettingsTab::Experimental, "Experimental", "experimental", &[]),
             page(SettingsTab::About, "About", icon::HELP, &[]),
@@ -925,7 +919,6 @@ impl RustCord {
                             SettingsTab::Developer => self.developer_tab(ui, &t),
                             SettingsTab::ProcessViewer => self.process_viewer_tab(ui, &t),
                             SettingsTab::Experimental => self.experimental_tab(ui, &t),
-                            SettingsTab::Themes => self.themes_tab(ui, &t),
                             SettingsTab::About => self.about_tab(ui, &t),
                         }
                         ui.add_space(64.0);
@@ -2242,7 +2235,7 @@ impl RustCord {
     fn appearance_tab(&mut self, ui: &mut Ui, t: &Theme) {
         let ready = matches!(self.api_results.get("us:settings"), Some(Ok(_)));
         section(ui, t, 0, "Theme");
-        let current = if self.theme_store.theme.base.is_empty() { "dark".to_string() } else { self.theme_store.theme.base.clone() };
+        let current = if self.prefs.base_theme.is_empty() { "dark".to_string() } else { self.prefs.base_theme.clone() };
         if let Some(v) = toggle_row(ui, t, "Same as Device Theme", "Match Windows' light or dark mode: the Light theme in light mode, your dark theme otherwise.", self.prefs.theme_follow_device) {
             self.prefs.theme_follow_device = v;
             if v && current != "light" {
@@ -2345,7 +2338,6 @@ impl RustCord {
             self.save_prefs();
         }
         ui.add_space(12.0);
-        note(ui, t, "Custom themes and QuickCSS are under Discord (Phoenix) → Themes.");
         if related(ui, t, "accessibility", "Accessibility", "Change saturation of colours, enable high-contrast mode and more") {
             self.go_settings(SettingsTab::Accessibility);
         }
@@ -2927,75 +2919,6 @@ impl RustCord {
             self.discord_toggle(ui, t, "developer_mode", "Developer Mode", "Developer Mode exposes context menu items helpful for people writing apps using the Discord API.", false, false);
         }
         soon(ui, t, "Application Test Mode", "Enter your Discord application ID to enable test mode for that application.");
-    }
-
-    // ---- Discord (Phoenix) ------------------------------------------------------
-
-    fn themes_tab(&mut self, ui: &mut Ui, t: &Theme) {
-        heading(ui, t, "Themes");
-        ui.label(
-            RichText::new(
-                "Load a Vencord / BetterDiscord theme from a URL or a local .css file. Discord (Phoenix) applies the theme's \
-                 colour variables (--background-primary, --text-normal, --brand-experiment, …).",
-            )
-            .color(t.text_muted),
-        );
-        ui.add_space(10.0);
-
-        let (mut load, mut reset) = (false, false);
-        ui.horizontal(|ui| {
-            let w = (ui.available_width() - 140.0).max(120.0);
-            let r = ui.add(TextEdit::singleline(&mut self.theme_input).hint_text("https://…/theme.css   or   C:\\path\\to\\theme.css").desired_width(w));
-            load |= r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
-            load |= ui.add(Button::new(RichText::new("Load").color(Color32::WHITE)).fill(t.accent)).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
-            reset = ui.button("Reset").on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
-        });
-        if load {
-            let src = self.theme_input.clone();
-            self.load_theme_source(src);
-        }
-        if reset {
-            self.clear_theme();
-        }
-        if !self.theme_status.is_empty() {
-            ui.label(RichText::new(&self.theme_status).size(12.0).color(t.text_muted));
-        }
-
-        if let Some(report) = &self.theme_report {
-            ui.add_space(10.0);
-            ui.label(
-                RichText::new(format!(
-                    "Translated {} of {} color slots ({} CSS variables found).",
-                    report.mapped.len(),
-                    crate::theme_css::SLOTS.len(),
-                    report.variables_found
-                ))
-                .color(t.header_secondary),
-            );
-            Grid::new("theme_mapping").striped(true).spacing(vec2(12.0, 4.0)).show(ui, |ui| {
-                for m in &report.mapped {
-                    swatch(ui, m.color);
-                    ui.label(m.label);
-                    ui.label(RichText::new(&m.variable).monospace().color(t.text_muted));
-                    ui.end_row();
-                }
-            });
-            if !report.warnings.is_empty() {
-                CollapsingHeader::new(format!("{} variables couldn't be translated", report.warnings.len())).id_salt("theme_warnings").show(ui, |ui| {
-                    for w in &report.warnings {
-                        ui.label(RichText::new(w).size(12.0).color(t.text_muted));
-                    }
-                });
-            }
-        }
-
-        divider(ui, t);
-        subheading(ui, t, "QuickCSS");
-        ui.label(RichText::new("Variables set here override the theme, e.g.  :root { --brand-experiment: #e8590c; }").color(t.text_muted));
-        ui.add(TextEdit::multiline(&mut self.quick_css_input).code_editor().desired_rows(8).desired_width(f32::INFINITY));
-        if ui.button("Apply QuickCSS").on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
-            self.save_quick_css();
-        }
     }
 }
 
