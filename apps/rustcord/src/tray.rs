@@ -31,7 +31,7 @@ pub enum TrayAction {
 }
 
 #[cfg(windows)]
-pub use win::{ask_others_to_quit, bring_to_front, from_tray, is_foreground, notify, others_running, remove, round_corners, set_badge, set_window_icons, start, system_animations, system_high_contrast, system_light_theme, take_keyboard_focus, to_tray};
+pub use win::{ask_others_to_quit, bring_to_front, from_tray, install_snap_layout, is_foreground, max_button_hovered, notify, others_running, remove, round_corners, set_badge, set_max_button_rect, set_window_icons, start, system_animations, system_high_contrast, system_light_theme, take_keyboard_focus, to_tray};
 #[cfg(target_os = "linux")]
 pub use linux::{remove, start};
 
@@ -49,6 +49,14 @@ pub fn to_tray(_: isize) {}
 pub fn from_tray(_: isize) {}
 #[cfg(not(windows))]
 pub fn bring_to_front(_: isize) {}
+#[cfg(not(windows))]
+pub fn install_snap_layout(_: isize, _: eframe::egui::Context) {}
+#[cfg(not(windows))]
+pub fn set_max_button_rect(_: Option<[i32; 4]>) {}
+#[cfg(not(windows))]
+pub fn max_button_hovered() -> bool {
+    false
+}
 #[cfg(not(windows))]
 pub fn is_foreground(_: isize) -> Option<bool> {
     None
@@ -220,7 +228,7 @@ pub enum Badge {
 #[cfg(windows)]
 mod win {
     use super::TrayAction;
-    use std::sync::atomic::{AtomicIsize, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
     use std::sync::mpsc::{Receiver, Sender};
     use std::sync::{Mutex, OnceLock};
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -251,6 +259,13 @@ mod win {
     static QUIT: AtomicIsize = AtomicIsize::new(0);
     /// The window's extended style from before it went to the tray.
     static EX_STYLE: AtomicIsize = AtomicIsize::new(0);
+    /// Subclassed window procedure for Windows 11 Snap Layouts (`HTMAXBUTTON`).
+    static ORIG_WNDPROC: AtomicIsize = AtomicIsize::new(0);
+    static SNAP_CTX: OnceLock<eframe::egui::Context> = OnceLock::new();
+    /// Maximize/Restore button rect in client physical pixels: `[l, t, r, b]`.
+    static MAX_RECT: Mutex<[i32; 4]> = Mutex::new([0, 0, 0, 0]);
+    static MAX_HOVERED: AtomicBool = AtomicBool::new(false);
+    static MAX_PRESSED: AtomicBool = AtomicBool::new(false);
 
     fn wide(s: &str) -> Vec<u16> {
         s.encode_utf16().chain(std::iter::once(0)).collect()
@@ -577,6 +592,119 @@ mod win {
         let pref = DWMWCP_ROUND;
         unsafe {
             DwmSetWindowAttribute(hwnd as HWND, DWMWA_WINDOW_CORNER_PREFERENCE as u32, &pref as *const _ as *const core::ffi::c_void, std::mem::size_of_val(&pref) as u32);
+        }
+    }
+
+    /// Subclass the frameless window so hovering our custom Maximize/Restore
+    /// button returns `HTMAXBUTTON` in `WM_NCHITTEST`, activating Windows 11's
+    /// native Snap Layouts flyout while preserving smooth hover highlight and
+    /// click-to-maximize/restore.
+    pub fn install_snap_layout(hwnd: isize, ctx: eframe::egui::Context) {
+        if hwnd == 0 || ORIG_WNDPROC.load(Ordering::Relaxed) != 0 {
+            return;
+        }
+        let _ = SNAP_CTX.set(ctx);
+        unsafe {
+            let prev = SetWindowLongPtrW(hwnd as HWND, GWLP_WNDPROC, snap_wnd_proc as isize);
+            if prev != 0 {
+                ORIG_WNDPROC.store(prev, Ordering::Relaxed);
+            }
+        }
+    }
+
+    /// Record the Maximize/Restore button's client physical-pixel bounds for
+    /// `WM_NCHITTEST` (`None` when hidden/fullscreen).
+    pub fn set_max_button_rect(rect: Option<[i32; 4]>) {
+        if let Ok(mut guard) = MAX_RECT.lock() {
+            *guard = rect.unwrap_or([0, 0, 0, 0]);
+        }
+    }
+
+    /// Whether Windows is currently tracking a non-client hover over `HTMAXBUTTON`.
+    pub fn max_button_hovered() -> bool {
+        MAX_HOVERED.load(Ordering::Relaxed)
+    }
+
+    unsafe extern "system" fn snap_wnd_proc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+        use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TME_NONCLIENT, TRACKMOUSEEVENT};
+
+        let orig = ORIG_WNDPROC.load(Ordering::Relaxed);
+        let call_orig = || -> LRESULT {
+            if orig != 0 {
+                let proc_fn: WNDPROC = Some(std::mem::transmute(orig));
+                CallWindowProcW(proc_fn, hwnd, msg, wparam, lparam)
+            } else {
+                DefWindowProcW(hwnd, msg, wparam, lparam)
+            }
+        };
+
+        match msg {
+            WM_NCHITTEST => {
+                let hit = call_orig();
+                if hit == HTCLIENT as LRESULT {
+                    let [l, t, r, b] = MAX_RECT.lock().map(|g| *g).unwrap_or([0; 4]);
+                    if r > l && b > t {
+                        let mut pt = POINT {
+                            x: (lparam as u32 & 0xFFFF) as i16 as i32,
+                            y: ((lparam as u32 >> 16) & 0xFFFF) as i16 as i32,
+                        };
+                        if ScreenToClient(hwnd, &mut pt) != 0 && pt.x >= l && pt.x < r && pt.y >= t && pt.y < b {
+                            return HTMAXBUTTON as LRESULT;
+                        }
+                    }
+                }
+                hit
+            }
+            WM_NCMOUSEMOVE => {
+                if wparam == HTMAXBUTTON as WPARAM {
+                    if !MAX_HOVERED.swap(true, Ordering::Relaxed) {
+                        let mut tme = TRACKMOUSEEVENT {
+                            cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                            dwFlags: TME_LEAVE | TME_NONCLIENT,
+                            hwndTrack: hwnd,
+                            dwHoverTime: 0,
+                        };
+                        TrackMouseEvent(&mut tme);
+                        if let Some(ctx) = SNAP_CTX.get() {
+                            ctx.request_repaint();
+                        }
+                    }
+                } else if MAX_HOVERED.swap(false, Ordering::Relaxed) {
+                    if let Some(ctx) = SNAP_CTX.get() {
+                        ctx.request_repaint();
+                    }
+                }
+                call_orig()
+            }
+            WM_NCMOUSELEAVE | WM_MOUSEMOVE => {
+                if msg == WM_NCMOUSELEAVE {
+                    MAX_PRESSED.store(false, Ordering::Relaxed);
+                }
+                if MAX_HOVERED.swap(false, Ordering::Relaxed) {
+                    if let Some(ctx) = SNAP_CTX.get() {
+                        ctx.request_repaint();
+                    }
+                }
+                call_orig()
+            }
+            WM_NCLBUTTONDOWN if wparam == HTMAXBUTTON as WPARAM => {
+                MAX_PRESSED.store(true, Ordering::Relaxed);
+                0
+            }
+            WM_NCLBUTTONUP if wparam == HTMAXBUTTON as WPARAM => {
+                if MAX_PRESSED.swap(false, Ordering::Relaxed) {
+                    let sc = if IsZoomed(hwnd) != 0 { SC_RESTORE } else { SC_MAXIMIZE };
+                    PostMessageW(hwnd, WM_SYSCOMMAND, sc as WPARAM, 0);
+                }
+                0
+            }
+            WM_NCLBUTTONDBLCLK if wparam == HTMAXBUTTON as WPARAM => 0,
+            WM_NCDESTROY => {
+                ORIG_WNDPROC.store(0, Ordering::Relaxed);
+                call_orig()
+            }
+            _ => call_orig(),
         }
     }
 

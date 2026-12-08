@@ -3901,6 +3901,7 @@ impl eframe::App for RustCord {
                     self.hwnd = w.hwnd.get();
                     crate::tray::round_corners(w.hwnd.get());
                     crate::tray::set_window_icons(w.hwnd.get());
+                    crate::tray::install_snap_layout(w.hwnd.get(), ctx.clone());
                     // Where it was last closed. Still hidden: eframe shows
                     // the window once this first frame is drawn.
                     if let Some(place) = &self.window_place {

@@ -848,11 +848,23 @@ impl RustCord {
                         do_search = search.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) && !self.search_input.trim().is_empty();
                         search_bar = Some((sr, key_pick));
                         if channel.guild_id.is_some() {
-                            let r = header_icon(ui, &t, icon::PEOPLE, self.show_members, if self.show_members { "Hide Member List" } else { "Show Member List" });
-                            toggle_members = r.clicked();
+                            if self.members_panel_fits(ui.ctx()) {
+                                let r = header_icon(ui, &t, icon::PEOPLE, self.show_members, if self.show_members { "Hide Member List" } else { "Show Member List" });
+                                toggle_members = r.clicked();
+                            } else {
+                                let (r, b) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::hover());
+                                super::paint_icon(ui.painter(), Rect::from_center_size(r.center(), vec2(20.0, 20.0)), icon::PEOPLE, t.text_muted.gamma_multiply(0.5));
+                                b.on_hover_text("Member List (hidden while window is narrow)");
+                            }
                         } else if is_group {
-                            let on = self.show_group_members;
-                            toggle_group_members = header_icon(ui, &t, icon::PEOPLE, on, if on { "Hide Member List" } else { "Show Member List" }).clicked();
+                            if self.members_panel_fits(ui.ctx()) {
+                                let on = self.show_group_members;
+                                toggle_group_members = header_icon(ui, &t, icon::PEOPLE, on, if on { "Hide Member List" } else { "Show Member List" }).clicked();
+                            } else {
+                                let (r, b) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::hover());
+                                super::paint_icon(ui.painter(), Rect::from_center_size(r.center(), vec2(20.0, 20.0)), icon::PEOPLE, t.text_muted.gamma_multiply(0.5));
+                                b.on_hover_text("Member List (hidden while window is narrow)");
+                            }
                         } else if is_dm {
                             // Discord offers the profile panel only in a window at
                             // least 1132 px wide (greyed out, "(Unavailable)", below).

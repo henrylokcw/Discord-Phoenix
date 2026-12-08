@@ -111,6 +111,10 @@ impl RustCord {
             },
         };
         let maximized = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+        let fullscreen = ctx.input(|i| i.viewport().fullscreen.unwrap_or(false));
+        if fullscreen {
+            crate::tray::set_max_button_rect(None);
+        }
         TopBottomPanel::top("title_bar")
             .exact_height(TITLE_BAR)
             .show_separator_line(false)
@@ -125,15 +129,28 @@ impl RustCord {
                 for (tip, cmd) in [("Close", 0), (if maximized { "Restore" } else { "Maximize" }, 1), ("Minimize", 2)].into_iter().take(own_buttons) {
                     let r = Rect::from_min_max(pos2(x - 46.0, bar.top()), pos2(x, bar.bottom()));
                     x -= 46.0;
+                    if cmd == 1 && !fullscreen {
+                        let ppp = ctx.pixels_per_point();
+                        crate::tray::set_max_button_rect(Some([
+                            (r.left() * ppp).round() as i32,
+                            (r.top() * ppp).round() as i32,
+                            (r.right() * ppp).round() as i32,
+                            (r.bottom() * ppp).round() as i32,
+                        ]));
+                    }
                     let b = ui.interact(r, egui::Id::new(("window_btn", cmd)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-                    let hov = motion::smooth(ctx, egui::Id::new(("window_btn_hov", cmd)), if b.hovered() { 1.0 } else { 0.0 }, 22.0);
+                    let is_hovered = b.hovered() || (cmd == 1 && crate::tray::max_button_hovered());
+                    let hov = motion::smooth(ctx, egui::Id::new(("window_btn_hov", cmd)), if is_hovered { 1.0 } else { 0.0 }, 22.0);
                     if hov > 0.01 {
                         let target_bg = if cmd == 0 { Color32::from_rgb(0xda, 0x37, 0x3c) } else { t.bg_hover };
                         ui.painter().rect_filled(r, 0.0, motion::lerp_color(Color32::TRANSPARENT, target_bg, hov));
                     }
                     let c = if cmd == 0 { motion::lerp_color(t.interactive_normal, Color32::WHITE, hov) } else { motion::lerp_color(t.interactive_normal, t.header_primary, hov) };
                     paint_caption_glyph(ui.painter(), ui.painter().round_pos_to_pixels(r.center()), cmd, maximized, c);
-                    if b.on_hover_text(tip).clicked() {
+                    // On Windows, let Windows 11's native Snap Layouts flyout
+                    // own hover feedback on the Maximize/Restore button.
+                    let resp = if cfg!(windows) && cmd == 1 { b } else { b.on_hover_text(tip) };
+                    if resp.clicked() {
                         match cmd {
                             0 => ctx.send_viewport_cmd(ViewportCommand::Close),
                             1 => ctx.send_viewport_cmd(ViewportCommand::Maximized(!maximized)),
@@ -303,8 +320,9 @@ impl RustCord {
         self.voice_notice_ui(ctx);
         let start = std::time::Instant::now();
         // Like Discord's, the channel list's right edge drags (the whole
-        // sidebar 264–432 wide); the width is remembered.
-        let saved = self.prefs.sidebar_width.clamp(SIDEBAR_MIN, SIDEBAR_MAX) - GUILD_BAR;
+        // sidebar 264–432 wide); the width is remembered, and gently clamped
+        // when the window is very narrow so chat messages stay readable.
+        let saved = self.effective_sidebar_width(ctx) - GUILD_BAR;
         // The saved width is the truth: egui keeps the panel's last rect and
         // shrinks it for good whenever the window is momentarily smaller
         // (minimised, hidden to the tray, the first frames of a start), so
@@ -476,8 +494,9 @@ impl RustCord {
             && self.current_channel.and_then(|c| self.store.channels.get(&c)).is_some_and(|c| channel_kind::is_text(c.kind));
         let group = self.current_channel.filter(|c| self.store.channels.get(c).is_some_and(|c| c.kind == channel_kind::GROUP_DM));
         let ctx = ui.ctx().clone();
-        let want_group = group.filter(|_| self.show_group_members);
-        let want_members = want_group.is_none() && in_guild_text && self.show_members;
+        let members_fit = self.members_panel_fits(&ctx);
+        let want_group = group.filter(|_| self.show_group_members && members_fit);
+        let want_members = want_group.is_none() && in_guild_text && self.show_members && members_fit;
         let want_dm = want_group.is_none() && !want_members && self.dm_recipient().is_some() && self.show_dm_profile && dm_profile_fits(&ctx);
 
         let group_w = motion::spring_panel(&ctx, egui::Id::new("side_group_members_w"), if want_group.is_some() { MEMBERS } else { 0.0 }).clamp(0.0, MEMBERS);
@@ -514,7 +533,7 @@ impl RustCord {
                     inner.set_clip_rect(clip.intersect(ui.clip_rect()));
                     self.member_list_ui(&mut inner);
                 });
-        } else if let Some(user) = self.dm_recipient().filter(|_| dm_w > 1.0 && dm_profile_fits(&ctx)) {
+        } else if let Some(user) = self.dm_recipient().filter(|_| dm_w > 1.0) {
             // Discord's 320 px aside over the chat's own background, the
             // profile card floating inside it.
             SidePanel::right("dm_profile")
@@ -531,6 +550,19 @@ impl RustCord {
                     self.dm_profile_panel(&mut inner, &user);
                 });
         }
+    }
+
+    /// Effective left sidebar width (server rail + channel list), gently
+    /// clamped on very narrow windows so chat messages stay readable without
+    /// overwriting the user's saved `prefs.sidebar_width`.
+    pub fn effective_sidebar_width(&self, ctx: &egui::Context) -> f32 {
+        effective_sidebar_for_width(ctx.screen_rect().width(), self.prefs.sidebar_width)
+    }
+
+    /// Whether the chat area has enough horizontal room to keep the right-side
+    /// member list open without covering or squeezing messages.
+    pub fn members_panel_fits(&self, ctx: &egui::Context) -> bool {
+        members_fit_for_width(ctx.screen_rect().width(), self.prefs.sidebar_width)
     }
 
     /// The floating user panel's height (Discord's --custom-app-panels-height):
@@ -2289,6 +2321,42 @@ pub fn modal_border(t: &Theme) -> Color32 {
 /// 1132 px wide (`window.innerWidth >= 1132` in its web app).
 pub fn dm_profile_fits(ctx: &egui::Context) -> bool {
     ctx.screen_rect().width() >= 1132.0
+}
+
+/// Minimum readable chat message area width required before auto-hiding the
+/// right-side members panel as the window shrinks.
+const MIN_CHAT_WITH_MEMBERS: f32 = 420.0;
+
+fn effective_sidebar_for_width(window_width: f32, saved_sidebar: f32) -> f32 {
+    let want = saved_sidebar.clamp(SIDEBAR_MIN, SIDEBAR_MAX);
+    let max_fit = (window_width - 340.0).max(SIDEBAR_MIN);
+    want.min(max_fit)
+}
+
+fn members_fit_for_width(window_width: f32, saved_sidebar: f32) -> bool {
+    window_width - effective_sidebar_for_width(window_width, saved_sidebar) >= MIN_CHAT_WITH_MEMBERS + MEMBERS
+}
+
+#[cfg(test)]
+mod responsive_layout_tests {
+    use super::{effective_sidebar_for_width, members_fit_for_width, MEMBERS, SIDEBAR_DEFAULT, SIDEBAR_MIN};
+
+    #[test]
+    fn members_panel_hides_when_window_gets_narrow() {
+        assert!(members_fit_for_width(1280.0, SIDEBAR_DEFAULT));
+        assert!(members_fit_for_width(1060.0, SIDEBAR_DEFAULT));
+        assert!(!members_fit_for_width(1020.0, SIDEBAR_DEFAULT));
+        assert!(!members_fit_for_width(768.0, SIDEBAR_DEFAULT));
+        // Narrowing the sidebar frees up room so members fit earlier.
+        assert!(members_fit_for_width(SIDEBAR_MIN + 420.0 + MEMBERS, SIDEBAR_MIN));
+    }
+
+    #[test]
+    fn sidebar_clamps_gently_on_very_narrow_windows() {
+        assert_eq!(effective_sidebar_for_width(1280.0, SIDEBAR_DEFAULT), SIDEBAR_DEFAULT);
+        assert!(effective_sidebar_for_width(640.0, SIDEBAR_DEFAULT) < SIDEBAR_DEFAULT);
+        assert_eq!(effective_sidebar_for_width(500.0, SIDEBAR_DEFAULT), SIDEBAR_MIN);
+    }
 }
 
 #[cfg(test)]

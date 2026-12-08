@@ -83,7 +83,9 @@ jobs:
           ## Discord (Phoenix) $tag
 
           ### Changes
-          - **Removed Vencord/BetterDiscord CSS Themes Feature:** Removed the **Themes** tab from Settings, QuickCSS, and the CSS theme fetcher/translator while keeping Discord's native Light, Ash, Dark, Onyx, and Nitro colour themes under **Settings → Appearance**.
+          - **Windows 11 Snap Layouts on Maximize Hover:** Hovering the Maximize/Restore button in the custom title bar now reports ``HTMAXBUTTON`` to Windows, activating Windows 11's native Snap Layouts flyout while preserving smooth hover highlights and click-to-maximize/restore.
+          - **Responsive Auto-Hide Members Panel:** As you resize the window smaller (or snap it half-screen), the right-side member list (and DM profile) smoothly glides out with damped spring physics so messages are never covered or squeezed, and glides right back in when you widen the window.
+          - **Smaller Minimum Window Width:** Lowered the minimum window size to ``620×440`` so half-screen and quadrant Windows 11 Snap Layouts work cleanly even on scaled 1080p displays.
 
           ### Download
           - Run ``discord-phoenix.exe`` directly (Windows 10/11 x64, no admin required).

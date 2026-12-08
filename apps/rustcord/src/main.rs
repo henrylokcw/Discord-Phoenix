@@ -108,7 +108,7 @@ fn main() -> eframe::Result<()> {
         // Linux: matches desktop file, so the dock shows Discord (Phoenix)'s icon.
         .with_app_id("discord-phoenix")
         .with_inner_size([1280.0, 800.0])
-        .with_min_inner_size([940.0, 560.0])
+        .with_min_inner_size([620.0, 440.0])
         .with_icon(app_icon());
     // Discord's desktop app draws its own title bar. On macOS it keeps the
     // window's traffic lights, over the left end of that bar.
