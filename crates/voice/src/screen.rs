@@ -547,15 +547,170 @@ fn encode_loop(
         if !ready.load(Ordering::Acquire) || stop.load(Ordering::Acquire) {
             continue;
         }
+        let timestamp = (origin.elapsed().as_micros() * 90 / 1000) as u32;
+        if !matches!(settings.source, SourceId::Camera(_)) {
+            crate::clips::push_frame(
+                settings.width,
+                settings.height,
+                settings.fps,
+                &data,
+                timestamp,
+                is_keyframe,
+            );
+        }
         let frame = EncodedFrame {
             data,
-            timestamp: (origin.elapsed().as_micros() * 90 / 1000) as u32,
+            timestamp,
             keyframe: is_keyframe,
         };
         if send.try_send(frame).is_err() {
             preview.stats.dropped(1);
             keyframe.store(true, Ordering::Release);
         }
+    }
+    capture_stop.store(true, Ordering::Release);
+    Ok(())
+}
+
+/// Standalone local clip capture (captures the primary display into the
+/// rolling clip ring buffer when Clipping is enabled outside a Go Live stream).
+pub struct ClipRecorder {
+    stop: Arc<AtomicBool>,
+}
+
+impl ClipRecorder {
+    /// Start background clip capture on Windows. On other platforms returns an
+    /// informational error while keeping Go Live / file library functional.
+    pub fn start(max_height: u32, fps: u32, quality_pct: u32) -> Result<Self, &'static str> {
+        #[cfg(target_os = "windows")]
+        {
+            let sources = capture::sources()?;
+            let display = sources
+                .into_iter()
+                .find(|s| matches!(s.id, SourceId::Display(_)))
+                .ok_or("No display available for clip capture")?;
+            let native = capture::source_size(display.id)?;
+            let settings = Settings::new(
+                display.id,
+                native,
+                crate::StreamQuality { max_height, fps: fps.clamp(15, 60) },
+                false,
+            )?;
+            let stop = Arc::new(AtomicBool::new(false));
+            let worker_stop = stop.clone();
+            let scale = quality_pct.clamp(10, 100);
+            let target_bitrate = ((u64::from(settings.bit_rate()) * u64::from(scale)) / 75)
+                .clamp(500_000, 18_000_000) as u32;
+            std::thread::Builder::new()
+                .name("phoenix-clip-capture".into())
+                .spawn(move || {
+                    let _resolution = crate::timer::Resolution::acquire();
+                    if let Err(e) = clip_capture_loop(settings, target_bitrate, &worker_stop) {
+                        log::warn!("clips: background capture stopped: {e}");
+                    }
+                })
+                .map_err(|_| "Could not start clip capture thread")?;
+            Ok(Self { stop })
+        }
+        #[cfg(not(target_os = "windows"))]
+        {
+            let _ = (max_height, fps, quality_pct);
+            Err("Background screen clip capture is currently supported on Windows")
+        }
+    }
+
+    pub fn stop(&self) {
+        self.stop.store(true, Ordering::Release);
+    }
+}
+
+impl Drop for ClipRecorder {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+#[cfg(target_os = "windows")]
+fn clip_capture_loop(
+    settings: Settings,
+    bitrate: u32,
+    stop: &Arc<AtomicBool>,
+) -> Result<(), &'static str> {
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant};
+
+    let origin = Instant::now();
+    let (raw_send, raw) = mpsc::sync_channel(1);
+    let (recycle_send, recycle) = mpsc::sync_channel::<Vec<u8>>(2);
+    let capture_stop = Arc::new(AtomicBool::new(false));
+    let ready = Arc::new(AtomicBool::new(true));
+    let audio_epoch = Arc::new(AtomicU64::new(0));
+    let raw_pending = Arc::new(AtomicBool::new(false));
+
+    let _native = capture::Capture::start(
+        settings,
+        capture::Outputs {
+            frames: raw_send,
+            recycle,
+            audio: None,
+            stop: capture_stop.clone(),
+            ready,
+            audio_epoch,
+            pending: raw_pending.clone(),
+            cancel: stop.clone(),
+        },
+    )?;
+
+    let mut encoder = ScreenEncoder::new(settings, bitrate)?;
+    let interval = Duration::from_secs_f64(1.0 / f64::from(settings.fps.max(1)));
+    let mut next_frame = Instant::now();
+    let mut latest_frame: Option<RawFrame> = None;
+    let mut frames_since_key: u32 = 0;
+    let key_every = (settings.fps * 2).max(30);
+
+    while !stop.load(Ordering::Acquire) && !capture_stop.load(Ordering::Acquire) {
+        let frame = match raw.recv_timeout(Duration::from_millis(100)) {
+            Ok(f) => {
+                raw_pending.store(false, Ordering::Release);
+                Some(f)
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => None,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        };
+        if let Some(f) = frame {
+            if validate_frame(&f).is_ok() {
+                if let Some(prev) = latest_frame.replace(f) {
+                    let _ = recycle_send.try_send(prev.data);
+                }
+            }
+        }
+        let Some(current) = latest_frame.as_ref() else {
+            continue;
+        };
+        let now = Instant::now();
+        if now + Duration::from_millis(2) < next_frame {
+            continue;
+        }
+        next_frame = (next_frame + interval).max(now + interval / 2);
+        let force_key = frames_since_key == 0 || frames_since_key >= key_every;
+        let (data, is_keyframe) = encoder.encode(current, force_key)?;
+        if data.is_empty() {
+            continue;
+        }
+        if is_keyframe {
+            frames_since_key = 1;
+        } else {
+            frames_since_key += 1;
+        }
+        let ts = (origin.elapsed().as_micros() * 90 / 1000) as u32;
+        crate::clips::push_frame(
+            settings.width,
+            settings.height,
+            settings.fps,
+            &data,
+            ts,
+            is_keyframe,
+        );
     }
     capture_stop.store(true, Ordering::Release);
     Ok(())

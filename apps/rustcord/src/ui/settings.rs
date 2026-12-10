@@ -513,7 +513,10 @@ const NAV: &[(&str, &[Page])] = &[
     (
         "Games & Apps",
         &[
+            page(SettingsTab::RegisteredGames, "Registered Games", "games", &["Current Game", "Added Games"]),
             page(SettingsTab::ActivityPrivacy, "Activity Privacy", "activity", &["What Activity I Share", "Where I Share Activity", "Activity Joining"]),
+            page(SettingsTab::Clips, "Clips", "clips", &["Clipping", "Capture Settings", "Storage", "Saved Clips"]),
+            page(SettingsTab::GameOverlay, "Game Overlay", "overlay", &["Game Overlay", "Widgets", "Voice Widget", "Notifications"]),
             page(SettingsTab::Connections, "Connected Apps", "connections", &["Connections", "Authorised Apps"]),
         ],
     ),
@@ -914,7 +917,10 @@ impl RustCord {
                             SettingsTab::Accessibility => self.accessibility_tab(ui, &t),
                             SettingsTab::System => self.system_tab(ui, &t),
                             SettingsTab::Language => self.language_tab(ui, &t),
+                            SettingsTab::RegisteredGames => self.registered_games_tab(ui, &t),
                             SettingsTab::ActivityPrivacy => self.activity_tab(ui, &t),
+                            SettingsTab::Clips => self.clips_tab(ui, &t),
+                            SettingsTab::GameOverlay => self.game_overlay_tab(ui, &t),
                             SettingsTab::Connections => self.connections_tab(ui, &t),
                             SettingsTab::Developer => self.developer_tab(ui, &t),
                             SettingsTab::ProcessViewer => self.process_viewer_tab(ui, &t),

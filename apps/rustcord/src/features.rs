@@ -486,6 +486,146 @@ pub struct LocalPrefs {
     pub register_discord_links: bool,
     /// Base appearance: "dark" (default), "light", "ash" or "onyx".
     pub base_theme: String,
+    /// Settings → Games & Apps → Registered Games.
+    pub registered_games: Vec<RegisteredGame>,
+    /// Settings → Games & Apps → Game Overlay.
+    pub overlay: OverlayPrefs,
+    /// Settings → Games & Apps → Clips.
+    pub clips: ClipsPrefs,
+}
+
+/// One game entry in Settings → Registered Games (either auto-detected from
+/// Discord's database or manually added by the user).
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct RegisteredGame {
+    pub exe: String,
+    pub name: String,
+    pub app_id: Option<String>,
+    pub verified: bool,
+    pub last_played_secs: u64,
+    pub enabled: bool,
+    pub overlay_enabled: bool,
+}
+
+impl Default for RegisteredGame {
+    fn default() -> Self {
+        Self {
+            exe: String::new(),
+            name: String::new(),
+            app_id: None,
+            verified: false,
+            last_played_secs: 0,
+            enabled: true,
+            overlay_enabled: true,
+        }
+    }
+}
+
+/// Settings → Games & Apps → Game Overlay.
+#[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct OverlayPrefs {
+    pub enabled: bool,
+    pub legacy_enabled: bool,
+    pub lock_keybind: crate::hotkey::KeyCombo,
+    pub clickable_regions: bool,
+    // Widgets
+    pub widget_voice: bool,
+    pub widget_quick_actions: bool,
+    pub widget_notifications: bool,
+    pub widget_activity: bool,
+    pub widget_video: bool,
+    pub widget_streams: bool,
+    // Voice Widget
+    /// true = Large, false = Small
+    pub avatar_large: bool,
+    /// 0 = Always, 1 = Only While Speaking, 2 = Never
+    pub display_names: u8,
+    /// 0 = Always, 1 = Only While Speaking
+    pub display_users: u8,
+    /// 0 = Off (unlimited), 1..=25 = max users shown in Voice Widget
+    pub max_users: u8,
+    // Notifications
+    pub notif_messages: bool,
+    pub notif_welcome: bool,
+    pub notif_go_live: bool,
+    pub notif_game_activity: bool,
+    pub notif_now_playing: bool,
+    // Floating HUD screen position
+    pub pos_x: f32,
+    pub pos_y: f32,
+}
+
+impl Default for OverlayPrefs {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            legacy_enabled: true,
+            lock_keybind: crate::hotkey::KeyCombo::default_overlay(),
+            clickable_regions: true,
+            widget_voice: true,
+            widget_quick_actions: true,
+            widget_notifications: true,
+            widget_activity: true,
+            widget_video: true,
+            widget_streams: true,
+            avatar_large: true,
+            display_names: 0,
+            display_users: 0,
+            max_users: 8,
+            notif_messages: true,
+            notif_welcome: true,
+            notif_go_live: true,
+            notif_game_activity: true,
+            notif_now_playing: true,
+            pos_x: 24.0,
+            pos_y: 24.0,
+        }
+    }
+}
+
+/// Settings → Games & Apps → Clips.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct ClipsPrefs {
+    pub enabled: bool,
+    pub keybind: crate::hotkey::KeyCombo,
+    /// 15, 30, 60, or 120 seconds.
+    pub length_secs: u32,
+    /// 15, 30, or 60 FPS.
+    pub fps: u32,
+    /// 720, 1080, 1440, or 0 (Source).
+    pub resolution: u32,
+    /// 10..=100 percent.
+    pub quality_pct: u32,
+    pub reminders: bool,
+    pub storage_dir: String,
+}
+
+pub fn default_clips_dir() -> String {
+    if let Some(dirs) = directories::UserDirs::new() {
+        if let Some(v) = dirs.video_dir() {
+            return v.join("Discord Clips").to_string_lossy().into_owned();
+        }
+        return dirs.home_dir().join("Videos").join("Discord Clips").to_string_lossy().into_owned();
+    }
+    "Discord Clips".into()
+}
+
+impl Default for ClipsPrefs {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            keybind: crate::hotkey::KeyCombo::default_clip(),
+            length_secs: 30,
+            fps: 60,
+            resolution: 1080,
+            quality_pct: 75,
+            reminders: true,
+            storage_dir: default_clips_dir(),
+        }
+    }
 }
 
 /// Settings → Experimental: RustCord features still being tried out.
@@ -576,6 +716,9 @@ impl Default for LocalPrefs {
             trusted_domains: Vec::new(),
             register_discord_links: true,
             base_theme: "dark".into(),
+            registered_games: Vec::new(),
+            overlay: OverlayPrefs::default(),
+            clips: ClipsPrefs::default(),
         }
     }
 }

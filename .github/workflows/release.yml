@@ -198,8 +198,10 @@ jobs:
           ## Discord (Phoenix) $tag
 
           ### Changes
-          - **Native Windows Close Animation Restored:** Restored Windows 10/11's built-in DWM system window close animation both when closing to the system tray (deferring the hidden tool-window swap until DWM finishes animating) and when exiting completely.
-          - **Cross-Platform Builds (Windows, macOS & Linux):** Added automated GitHub Actions builds for Windows (\`.exe\`), macOS Universal (\`.dmg\` for Apple Silicon + Intel), and Linux (\`.deb\`, \`.rpm\`, and portable \`.tar.gz\`).
+          - **Game Overlay (Settings → Games & Apps → Game Overlay):** Added Discord's 2026 Game Overlay page (Enable Overlay, Enable Legacy Overlay, Toggle Overlay Lock keybind defaulting to \`SHIFT + \`\`, clickable regions, Widgets toggles, interactive live Voice Widget preview with Avatar Size / Display Names / Display Users / Max Users slider, and Notifications settings) backed by a real borderless always-on-top floating HUD with Quick Actions (Mute, Deafen, Go Live, Disconnect, Save Clip) and click-through locking.
+          - **Registered Games (Settings → Games & Apps → Registered Games):** Added Current Game detection card, "Add it!" running-app/custom-exe picker, Added Games list with verified badges, relative last-played timestamps, per-game activity & overlay toggles, and cross-platform process scanning.
+          - **Clips (Settings → Games & Apps → Clips):** Added Clipping toggle, \`ALT + C\` keybind recorder, Capture Settings (Length, FPS, Resolution, Quality slider, Reminders), Storage Location picker, a real pure-Rust H.264 rolling \`.mp4\` clip buffer (tapping Go Live streams + standalone Windows capture), and a Saved Clips library with Open, Share to Chat, and Delete.
+          - **Ctrl+K Spotlight Quick Switcher:** Upgraded \`Ctrl+K\` into Discord's Spotlight-style quick switcher with dimmed backdrop, spring pop-in animation, arrow/Tab/Enter navigation, fuzzy matching, unread/mention badges, voice channel joining, \`@\`, \`#\`, \`!\`, \`*\`, \`>\` prefix filters, and Quick Actions / Settings shortcuts.
 
           ### Downloads
           - **Windows (x64):** \`discord-phoenix.exe\` — run directly, no admin required.

@@ -56,7 +56,10 @@ pub enum SettingsTab {
     Accessibility,
     System,
     Language,
+    RegisteredGames,
     ActivityPrivacy,
+    Clips,
+    GameOverlay,
     Connections,
     Developer,
     ProcessViewer,
@@ -431,7 +434,7 @@ pub struct RustCord {
     /// Your Discord settings (settings-proto), for Settings to read and change.
     pub account_proto: discord::settings_proto::RawSettings,
     /// The main window (0 until it exists), and what its taskbar badge shows.
-    hwnd: isize,
+    pub hwnd: isize,
     badge: crate::tray::Badge,
     badge_at: Option<Instant>,
     /// Where the last Windows notification came from (clicking it goes there).
@@ -509,6 +512,12 @@ pub struct RustCord {
     pub remove_friend: Option<(Id, String)>,
     /// "Invite to Server" picked there: (channel the invite is for, who gets it).
     pub profile_invites: Vec<(Id, Id)>,
+    /// Floating borderless Game Overlay HUD state.
+    pub overlay: crate::overlay::OverlayState,
+    /// Rolling H.264 clip capture & Saved Clips library.
+    pub clips: crate::clips::ClipsManager,
+    /// Global shortcut receiver (Windows SHIFT+` overlay lock, ALT+C clip capture).
+    global_shortcuts: Option<std::sync::mpsc::Receiver<crate::hotkey::GlobalShortcut>>,
 }
 
 /// What `main` starts before the window exists: the saved accounts are read
@@ -789,8 +798,14 @@ impl RustCord {
             profile_more: None,
             remove_friend: None,
             profile_invites: Vec::new(),
+            overlay: Default::default(),
+            clips: Default::default(),
+            global_shortcuts: Some(crate::hotkey::start_global_shortcuts(cc.egui_ctx.clone())),
         };
 
+        crate::hotkey::set_overlay_combo(app.prefs.overlay.lock_keybind);
+        crate::hotkey::set_clip_combo(app.prefs.clips.keybind);
+        app.sync_custom_games();
         app.apply_theme();
         log::info!("startup: window up {} ms after start", crate::diagnostics::ms_since_start());
 
@@ -1641,6 +1656,26 @@ impl RustCord {
                 self.sync_rpc_presence();
             }
             Event::DetectedGames(games) => {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .unwrap_or_default()
+                    .as_secs();
+                let mut touched = false;
+                for g in &games {
+                    let app_id = (!g.app_id.is_empty()).then(|| g.app_id.clone());
+                    let already = self
+                        .prefs
+                        .registered_games
+                        .iter()
+                        .any(|r| r.exe.eq_ignore_ascii_case(&g.exe));
+                    self.upsert_registered_game(g.exe.clone(), g.name.clone(), app_id, g.verified, now);
+                    if !already {
+                        touched = true;
+                    }
+                }
+                if touched || (!games.is_empty() && games != self.detected_games) {
+                    self.save_prefs();
+                }
                 self.detected_games = games;
                 self.sync_rpc_presence();
             }
@@ -3235,6 +3270,7 @@ impl RustCord {
         let body = if body.trim().is_empty() { "Sent an attachment".to_string() } else { body };
         self.notified = Some((guild, channel));
         crate::tray::notify(&title, &body);
+        self.notify_overlay_message(&title, &body, channel);
     }
 
     /// The taskbar button's badge, or the Dock icon's on macOS (Settings →
@@ -3883,6 +3919,7 @@ impl eframe::App for RustCord {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.clips.stop();
         self.save_nav();
         self.save_window_place();
         if self.zoom_unsaved.take().is_some() {
@@ -3928,7 +3965,9 @@ impl eframe::App for RustCord {
         self.tray_actions(ctx);
         self.close_to_tray(ctx);
         self.handle_shortcuts(ctx);
+        self.poll_game_shortcuts(ctx);
         self.pump_events();
+        self.pump_clips();
         if let (Some(action), Some(ch)) = (DEV_ACTION.lock().ok().and_then(|mut a| a.take()), self.current_channel) {
             match action {
                 DevAction::Send(text) => self.send_message(ch, text),
@@ -4088,6 +4127,60 @@ impl eframe::App for RustCord {
                 ctx.request_repaint();
             }
         }
+        self.render_game_overlay(ctx);
         self.perf.frame_done(ctx);
+    }
+}
+
+impl RustCord {
+    /// Handle global (Windows) and in-app (macOS/Linux) shortcuts for Game
+    /// Overlay lock toggle (`SHIFT + \``) and Clips capture (`ALT + C`).
+    fn poll_game_shortcuts(&mut self, ctx: &egui::Context) {
+        let recording_keybind = ctx.data(|d| {
+            d.get_temp::<bool>(egui::Id::new("overlay_keybind_rec")).unwrap_or(false)
+                || d.get_temp::<bool>(egui::Id::new("clips_keybind_rec")).unwrap_or(false)
+                || d.get_temp::<bool>(egui::Id::new("settings_ptt_recording")).unwrap_or(false)
+        });
+        if recording_keybind {
+            if let Some(rx) = &self.global_shortcuts {
+                while rx.try_recv().is_ok() {}
+            }
+            return;
+        }
+
+        let mut toggle_overlay = false;
+        let mut save_clip = false;
+
+        if let Some(rx) = &self.global_shortcuts {
+            while let Ok(ev) = rx.try_recv() {
+                match ev {
+                    crate::hotkey::GlobalShortcut::ToggleOverlayLock => toggle_overlay = true,
+                    crate::hotkey::GlobalShortcut::SaveClip => save_clip = true,
+                }
+            }
+        }
+
+        // Cross-platform fallback for macOS/Linux (and unfocused-free detection).
+        #[cfg(not(windows))]
+        {
+            if self.prefs.overlay.lock_keybind.pressed_in_egui(ctx) {
+                toggle_overlay = true;
+            }
+            if self.prefs.clips.keybind.pressed_in_egui(ctx) {
+                save_clip = true;
+            }
+        }
+
+        if toggle_overlay && self.prefs.overlay.enabled {
+            if self.overlay_visible() {
+                self.overlay.unlocked = !self.overlay.unlocked;
+            } else {
+                self.overlay.preview_open = true;
+                self.overlay.unlocked = true;
+            }
+        }
+        if save_clip {
+            self.trigger_save_clip(ctx);
+        }
     }
 }

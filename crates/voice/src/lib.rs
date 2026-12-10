@@ -37,6 +37,8 @@
 mod activity;
 mod agc;
 mod audio;
+mod clips;
+mod mp4;
 mod ogg_opus;
 mod capture;
 mod crypto;
@@ -82,6 +84,11 @@ use transport::{Controls, Credentials, Status};
 use zeroize::Zeroizing;
 
 pub use audio::call_input_level_db;
+pub use clips::{
+    clear_clip_buffer, clip_buffer_status, save_clip, set_clip_buffer_config, ClipBufferConfig,
+    ClipBufferStatus, SavedClipMeta,
+};
+pub use screen::ClipRecorder;
 pub use ogg_opus::decode_ogg_opus;
 pub(crate) use presentation::{PlaybackFrame, Presentation};
 pub use settings::{

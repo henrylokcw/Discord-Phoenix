@@ -4,6 +4,8 @@ mod accounts;
 mod app;
 mod cache;
 mod clipboard;
+mod clips;
+mod overlay;
 mod quest_video;
 mod registry;
 mod rpc;

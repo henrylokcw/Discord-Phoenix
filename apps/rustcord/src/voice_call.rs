@@ -647,7 +647,21 @@ impl RustCord {
     pub fn sync_rpc_presence(&mut self) {
         let share = self.discord_setting("show_current_game", true);
         let rpc: Vec<(String, serde_json::Value)> = if share { self.rpc_activities.values().cloned().collect() } else { Vec::new() };
-        let detected: Vec<crate::game_detect::DetectedGame> = if share { self.detected_games.clone() } else { Vec::new() };
+        let detected: Vec<crate::game_detect::DetectedGame> = if share {
+            self.detected_games
+                .iter()
+                .filter(|g| {
+                    self.prefs
+                        .registered_games
+                        .iter()
+                        .find(|r| r.exe.eq_ignore_ascii_case(&g.exe))
+                        .map_or(true, |r| r.enabled)
+                })
+                .cloned()
+                .collect()
+        } else {
+            Vec::new()
+        };
         let now = (rpc, detected);
         if self.rpc_sent.as_ref() == Some(&now) {
             return;

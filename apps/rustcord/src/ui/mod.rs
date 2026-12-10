@@ -12,6 +12,7 @@ mod expression;
 pub mod forum;
 mod friends;
 pub mod friend_nickname;
+mod games_settings;
 pub mod guild_pages;
 pub mod boosts;
 pub mod interactions;

@@ -525,8 +525,66 @@ enum MoreSub {
 
 enum SwitchTo {
     Channel(Id),
+    Voice(Id),
     User(Id),
     Guild(Id),
+    Settings(crate::app::SettingsTab),
+    ToggleMute,
+    ToggleDeafen,
+    DisconnectVoice,
+    ToggleOverlayPreview,
+    SaveClip,
+    OpenGoLive,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SwitchIcon {
+    Avatar,
+    TextChannel,
+    VoiceChannel,
+    Server,
+    Command,
+}
+
+/// Fuzzy match score for Discord's Ctrl+K Spotlight Quick Switcher.
+/// Higher is better; `None` means no match.
+fn switcher_fuzzy_score(haystack: &str, needle: &str) -> Option<i32> {
+    if needle.is_empty() {
+        return Some(0);
+    }
+    let h = haystack.to_lowercase();
+    if h == needle {
+        return Some(1000);
+    }
+    if h.starts_with(needle) {
+        return Some(850 - (h.len() as i32).min(150));
+    }
+    if let Some(pos) = h.find(needle) {
+        let word_boundary = pos == 0
+            || h.as_bytes()
+                .get(pos - 1)
+                .is_some_and(|b| !b.is_ascii_alphanumeric());
+        return Some(if word_boundary { 700 } else { 550 } - (pos as i32).min(200));
+    }
+    // Subsequence fuzzy match (e.g. "go" -> "Game Overlay", "rg" -> "Registered Games").
+    let mut hi = h.chars();
+    let mut matched = 0i32;
+    let mut gap = 0i32;
+    for nc in needle.chars() {
+        let mut found = false;
+        for hc in hi.by_ref() {
+            if hc == nc {
+                matched += 1;
+                found = true;
+                break;
+            }
+            gap += 1;
+        }
+        if !found {
+            return None;
+        }
+    }
+    Some(300 + matched * 12 - gap.min(250))
 }
 
 impl RustCord {
@@ -3874,91 +3932,466 @@ impl RustCord {
     pub fn switcher_ui(&mut self, ctx: &egui::Context) {
         let Some(mut query) = self.switcher.take() else { return };
         let t = self.theme.clone();
-        let q = query.trim().to_lowercase();
+        let raw_trimmed = query.trim();
 
-        // (label, sub, avatar url, target)
-        let mut items: Vec<(String, String, Option<String>, SwitchTo)> = Vec::new();
-        for id in self.store.dm_list() {
-            if let Some(c) = self.store.channels.get(&id) {
-                let avatar = (c.kind == channel_kind::DM).then(|| c.recipients.first().map(|u| u.avatar_or_default(64))).flatten();
-                items.push((self.store.label(c), "Direct Message".into(), avatar, SwitchTo::Channel(id)));
-            }
+        // Discord official Quick Switcher prefixes:
+        // `@` users/DMs, `#` text channels, `!` voice channels, `*` servers, `>` commands/settings
+        let (mode, needle_raw): (Option<char>, &str) = match raw_trimmed.chars().next() {
+            Some(c @ ('@' | '#' | '!' | '*' | '>')) => (Some(c), raw_trimmed[c.len_utf8()..].trim()),
+            _ => (None, raw_trimmed),
+        };
+        let q = needle_raw.to_lowercase();
+
+        struct SwitchItem {
+            label: String,
+            sub: String,
+            avatar: Option<String>,
+            icon: SwitchIcon,
+            unread: bool,
+            mentions: u32,
+            section: &'static str,
+            score: i32,
+            target: SwitchTo,
         }
-        for r in self.store.relationships.values().filter(|r| r.kind == 1) {
-            if let Some(u) = self.store.users.get(&r.id) {
-                items.push((u.display_name().to_string(), u.username.clone(), Some(u.avatar_or_default(64)), SwitchTo::User(u.id)));
+
+        let recent_channels: Vec<Id> = self.nav_back.iter().rev().filter_map(|n| n.channel).take(6).collect();
+        let mut items: Vec<SwitchItem> = Vec::new();
+        let allow = |prefix: char| mode.is_none() || mode == Some(prefix);
+
+        // 1. Direct Messages & Group DMs (`@`)
+        if allow('@') {
+            for id in self.store.dm_list() {
+                if let Some(c) = self.store.channels.get(&id) {
+                    let label = self.store.label(c);
+                    let avatar = (c.kind == channel_kind::DM)
+                        .then(|| c.recipients.first().map(|u| u.avatar_or_default(64)))
+                        .flatten();
+                    let unread = self.store.is_unread(id);
+                    let mentions = self.store.mentions(id);
+                    let base = switcher_fuzzy_score(&label, &q)
+                        .or_else(|| switcher_fuzzy_score("direct message", &q).map(|s| s - 250));
+                    if let Some(mut score) = base {
+                        if mentions > 0 {
+                            score += 240;
+                        } else if unread {
+                            score += 140;
+                        }
+                        if recent_channels.contains(&id) {
+                            score += 90;
+                        }
+                        items.push(SwitchItem {
+                            label,
+                            sub: if c.kind == channel_kind::GROUP_DM { "Group DM".into() } else { "Direct Message".into() },
+                            avatar,
+                            icon: SwitchIcon::Avatar,
+                            unread,
+                            mentions,
+                            section: if unread || mentions > 0 { "UNREAD" } else if recent_channels.contains(&id) { "PREVIOUS CHANNELS" } else { "DIRECT MESSAGES" },
+                            score,
+                            target: SwitchTo::Channel(id),
+                        });
+                    }
+                }
             }
-        }
-        for gid in &self.store.guild_order {
-            let Some(g) = self.store.guilds.get(gid) else { continue };
-            items.push((g.guild.name.clone(), "Server".into(), g.guild.icon_url(64), SwitchTo::Guild(*gid)));
-            for row in self.store.channel_rows(*gid) {
-                if let ChannelRow::Channel { id, name, kind, .. } = row {
-                    if channel_kind::is_text(kind) {
-                        items.push((format!("#{name}"), g.guild.name.clone(), None, SwitchTo::Channel(id)));
+            // Friends (when searching or filtering with `@`)
+            if !q.is_empty() || mode == Some('@') {
+                for r in self.store.relationships.values().filter(|r| r.kind == 1) {
+                    if let Some(u) = self.store.users.get(&r.id) {
+                        let dn = u.display_name().to_string();
+                        let score = switcher_fuzzy_score(&dn, &q)
+                            .max(switcher_fuzzy_score(&u.username, &q).map(|s| s - 20));
+                        if let Some(score) = score {
+                            items.push(SwitchItem {
+                                label: dn,
+                                sub: format!("@{}", u.username),
+                                avatar: Some(u.avatar_or_default(64)),
+                                icon: SwitchIcon::Avatar,
+                                unread: false,
+                                mentions: 0,
+                                section: "FRIENDS",
+                                score: score - 10,
+                                target: SwitchTo::User(u.id),
+                            });
+                        }
                     }
                 }
             }
         }
-        items.retain(|(l, s, ..)| q.is_empty() || l.to_lowercase().contains(&q) || s.to_lowercase().contains(&q));
-        items.truncate(60);
+
+        // 2. Servers (`*`), Text Channels (`#`), Voice Channels (`!`)
+        for gid in &self.store.guild_order {
+            let Some(g) = self.store.guilds.get(gid) else { continue };
+            if allow('*') {
+                if let Some(score) = switcher_fuzzy_score(&g.guild.name, &q) {
+                    items.push(SwitchItem {
+                        label: g.guild.name.clone(),
+                        sub: "Server".into(),
+                        avatar: g.guild.icon_url(64),
+                        icon: SwitchIcon::Server,
+                        unread: false,
+                        mentions: 0,
+                        section: "SERVERS",
+                        score: score - 30,
+                        target: SwitchTo::Guild(*gid),
+                    });
+                }
+            }
+            for row in self.store.channel_rows(*gid) {
+                if let ChannelRow::Channel { id, name, kind, .. } = row {
+                    if channel_kind::is_text(kind) && allow('#') {
+                        let unread = self.store.is_unread(id);
+                        let mentions = self.store.mentions(id);
+                        let is_recent = recent_channels.contains(&id);
+                        // When query is empty and no prefix, prioritize unread + recent channels.
+                        if q.is_empty() && mode.is_none() && !unread && mentions == 0 && !is_recent {
+                            continue;
+                        }
+                        let combined = format!("{name} {}", g.guild.name);
+                        let base = switcher_fuzzy_score(&name, &q)
+                            .max(switcher_fuzzy_score(&combined, &q).map(|s| s - 80));
+                        if let Some(mut score) = base {
+                            if mentions > 0 {
+                                score += 260;
+                            } else if unread {
+                                score += 160;
+                            }
+                            if is_recent {
+                                score += 110;
+                            }
+                            items.push(SwitchItem {
+                                label: name,
+                                sub: g.guild.name.clone(),
+                                avatar: None,
+                                icon: SwitchIcon::TextChannel,
+                                unread,
+                                mentions,
+                                section: if unread || mentions > 0 { "UNREAD" } else if is_recent { "PREVIOUS CHANNELS" } else { "TEXT CHANNELS" },
+                                score,
+                                target: SwitchTo::Channel(id),
+                            });
+                        }
+                    } else if channel_kind::is_voice(kind) && allow('!') {
+                        if q.is_empty() && mode.is_none() {
+                            continue;
+                        }
+                        let combined = format!("{name} {}", g.guild.name);
+                        let base = switcher_fuzzy_score(&name, &q)
+                            .max(switcher_fuzzy_score(&combined, &q).map(|s| s - 80));
+                        if let Some(score) = base {
+                            let count = self.store.voice.get(&id).map(|v| v.len()).unwrap_or(0);
+                            let sub = if count > 0 {
+                                format!("{} · {} in voice", g.guild.name, count)
+                            } else {
+                                format!("{} · Voice", g.guild.name)
+                            };
+                            items.push(SwitchItem {
+                                label: name,
+                                sub,
+                                avatar: None,
+                                icon: SwitchIcon::VoiceChannel,
+                                unread: false,
+                                mentions: 0,
+                                section: "VOICE CHANNELS",
+                                score: score - 15,
+                                target: SwitchTo::Voice(id),
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        // 3. Quick Commands & Settings Pages (`>` or matched by search query)
+        if allow('>') && (!q.is_empty() || mode == Some('>')) {
+            let mut commands: Vec<(&str, &str, SwitchTo)> = vec![
+                ("Registered Games", "Settings → Games & Apps", SwitchTo::Settings(crate::app::SettingsTab::RegisteredGames)),
+                ("Game Overlay", "Settings → Games & Apps", SwitchTo::Settings(crate::app::SettingsTab::GameOverlay)),
+                ("Clips", "Settings → Games & Apps", SwitchTo::Settings(crate::app::SettingsTab::Clips)),
+                ("Activity Privacy", "Settings → Games & Apps", SwitchTo::Settings(crate::app::SettingsTab::ActivityPrivacy)),
+                ("Voice & Video", "Settings → Experience", SwitchTo::Settings(crate::app::SettingsTab::VoiceVideo)),
+                ("Appearance", "Settings → Experience", SwitchTo::Settings(crate::app::SettingsTab::Appearance)),
+                ("User Settings", "Settings → Account", SwitchTo::Settings(crate::app::SettingsTab::Account)),
+                (
+                    if self.overlay.preview_open { "Hide Game Overlay Preview" } else { "Preview Game Overlay" },
+                    "Quick Action",
+                    SwitchTo::ToggleOverlayPreview,
+                ),
+                ("Save Clip Now", "Quick Action · Clips", SwitchTo::SaveClip),
+                (
+                    if self.self_mute { "Unmute Microphone" } else { "Mute Microphone" },
+                    "Quick Action · Voice",
+                    SwitchTo::ToggleMute,
+                ),
+                (
+                    if self.self_deaf { "Undeafen Audio" } else { "Deafen Audio" },
+                    "Quick Action · Voice",
+                    SwitchTo::ToggleDeafen,
+                ),
+            ];
+            if self.voice.is_some() {
+                commands.push(("Go Live / Share Screen", "Quick Action · Voice", SwitchTo::OpenGoLive));
+                commands.push(("Disconnect from Voice", "Quick Action · Voice", SwitchTo::DisconnectVoice));
+            }
+            for (label, sub, target) in commands {
+                let base = switcher_fuzzy_score(label, &q)
+                    .max(switcher_fuzzy_score(sub, &q).map(|s| s - 120));
+                if let Some(score) = base {
+                    items.push(SwitchItem {
+                        label: label.into(),
+                        sub: sub.into(),
+                        avatar: None,
+                        icon: SwitchIcon::Command,
+                        unread: false,
+                        mentions: 0,
+                        section: "QUICK ACTIONS & SETTINGS",
+                        score: if mode == Some('>') { score + 100 } else { score - 40 },
+                        target,
+                    });
+                }
+            }
+        }
+
+        items.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.label.to_lowercase().cmp(&b.label.to_lowercase())));
+        items.truncate(40);
+
+        // Track keyboard selection index across frames (reset to 0 when query changes).
+        let sel_id = egui::Id::new("switcher_sel");
+        let last_q_id = egui::Id::new("switcher_last_q");
+        let prev_q: String = ctx.data(|d| d.get_temp(last_q_id)).unwrap_or_default();
+        let mut sel: usize = if prev_q != query {
+            0
+        } else {
+            ctx.data(|d| d.get_temp(sel_id)).unwrap_or(0)
+        };
+        if !items.is_empty() {
+            sel = sel.min(items.len() - 1);
+        } else {
+            sel = 0;
+        }
+
+        let mut nav_moved = false;
+        if !items.is_empty() {
+            ctx.input(|i| {
+                let down = i.key_pressed(Key::ArrowDown) || (i.key_pressed(Key::Tab) && !i.modifiers.shift);
+                let up = i.key_pressed(Key::ArrowUp) || (i.key_pressed(Key::Tab) && i.modifiers.shift);
+                if down {
+                    sel = (sel + 1) % items.len();
+                    nav_moved = true;
+                } else if up {
+                    sel = if sel == 0 { items.len() - 1 } else { sel - 1 };
+                    nav_moved = true;
+                }
+            });
+        }
 
         let mut chosen: Option<usize> = None;
         let mut close = ctx.input(|i| i.key_pressed(Key::Escape));
-        egui::Window::new("switcher")
-            .title_bar(false)
-            .collapsible(false)
-            .resizable(false)
-            .anchor(Align2::CENTER_TOP, vec2(0.0, 90.0))
-            .fixed_size([560.0, 0.0])
-            .frame(Frame::window(&ctx.style()).fill(t.bg_secondary).inner_margin(16.0).rounding(8.0))
+        let screen = ctx.screen_rect();
+        let opened = ctx.data(|d| d.get_temp::<u64>(egui::Id::new("switcher_opened"))).unwrap_or(0);
+        let fresh = ctx.cumulative_pass_nr() <= opened + 1;
+        let open_t = if self.prefs.open_animations {
+            ctx.animate_value_with_time(egui::Id::new(("switcher_anim", opened)), 1.0, 0.14)
+        } else {
+            1.0
+        };
+
+        // Dimmed Spotlight backdrop.
+        egui::Area::new(egui::Id::new("switcher_backdrop"))
+            .order(Order::Foreground)
+            .fixed_pos(screen.min)
             .show(ctx, |ui| {
-                ui.label(bold("Search for servers, channels or DMs").size(13.0).color(t.header_secondary));
-                ui.add_space(6.0);
-                let r = ui.add(TextEdit::singleline(&mut query).hint_text("Where would you like to go?").desired_width(f32::INFINITY).font(FontId::proportional(18.0)).margin(vec2(10.0, 10.0)));
-                r.request_focus();
-                if ui.input(|i| i.key_pressed(Key::Enter)) && !items.is_empty() {
-                    chosen = Some(0);
-                }
-                ui.add_space(8.0);
-                ScrollArea::vertical().max_height(360.0).show(ui, |ui| {
-                    for (i, (label, sub, avatar, _)) in items.iter().enumerate() {
-                        let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 36.0), Sense::click());
-                        let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
-                        if resp.hovered() || (i == 0 && !q.is_empty()) {
-                            ui.painter().rect_filled(rect, 4.0, t.bg_hover);
-                        }
-                        let av = Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), vec2(22.0, 22.0));
-                        if avatar.is_some() || sub == "Direct Message" {
-                            paint_avatar(ui, av, avatar.clone(), label);
-                        } else {
-                            super::paint_hashtag(ui.painter(), Rect::from_center_size(av.center(), vec2(18.0, 18.0)), t.text_muted);
-                        }
-                        ui.painter().text(pos2(rect.left() + 38.0, rect.center().y), Align2::LEFT_CENTER, label, FontId::proportional(15.0), t.header_primary);
-                        ui.painter().text(rect.right_center() - vec2(10.0, 0.0), Align2::RIGHT_CENTER, sub, FontId::proportional(12.0), t.text_muted);
-                        if resp.clicked() {
-                            chosen = Some(i);
-                        }
-                    }
-                });
-                // The click on "Find or start a conversation" that opened this is still
-                // this frame's click: it used to close the switcher at once.
-                let opened = ui.data(|d| d.get_temp::<u64>(egui::Id::new("switcher_opened"))).unwrap_or(0);
-                let fresh = ui.ctx().cumulative_pass_nr() <= opened + 1;
-                if !fresh && ui.input(|i| i.pointer.any_click()) && !ui.rect_contains_pointer(ui.max_rect()) {
+                let (r, resp) = ui.allocate_exact_size(screen.size(), Sense::click());
+                ui.painter().rect_filled(r, 0.0, Color32::from_black_alpha((155.0 * open_t) as u8));
+                if !fresh && resp.clicked() {
                     close = true;
                 }
             });
 
+        let modal_w = 576.0_f32.min(screen.width() - 32.0);
+        let y_off = 82.0 + (1.0 - open_t) * 14.0;
+        egui::Window::new("switcher")
+            .order(Order::Tooltip)
+            .title_bar(false)
+            .collapsible(false)
+            .resizable(false)
+            .anchor(Align2::CENTER_TOP, vec2(0.0, y_off))
+            .fixed_size([modal_w, 0.0])
+            .frame(
+                Frame::window(&ctx.style())
+                    .fill(t.bg_secondary)
+                    .stroke(Stroke::new(1.0_f32, t.border_subtle))
+                    .inner_margin(Margin::same(16.0))
+                    .rounding(12.0),
+            )
+            .show(ctx, |ui| {
+                // Spotlight search input box
+                Frame::none()
+                    .fill(t.bg_tertiary)
+                    .stroke(Stroke::new(1.0_f32, Color32::from_rgb(0x58, 0x65, 0xf2).gamma_multiply(0.55)))
+                    .rounding(8.0)
+                    .inner_margin(Margin::symmetric(12.0, 10.0))
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new(icon::SEARCH).font(icon_font(18.0)).color(t.text_muted));
+                            if let Some(m) = mode {
+                                let badge = match m {
+                                    '@' => "USERS",
+                                    '#' => "CHANNELS",
+                                    '!' => "VOICE",
+                                    '*' => "SERVERS",
+                                    '>' => "ACTIONS",
+                                    _ => "",
+                                };
+                                Frame::none()
+                                    .fill(Color32::from_rgb(0x58, 0x65, 0xf2).gamma_multiply(0.25))
+                                    .rounding(4.0)
+                                    .inner_margin(Margin::symmetric(6.0, 2.0))
+                                    .show(ui, |ui| {
+                                        ui.label(RichText::new(badge).size(10.5).strong().color(Color32::from_rgb(0x94, 0x9c, 0xf7)));
+                                    });
+                            }
+                            let r = ui.add(
+                                TextEdit::singleline(&mut query)
+                                    .frame(false)
+                                    .hint_text("Where would you like to go?")
+                                    .desired_width(f32::INFINITY)
+                                    .font(FontId::proportional(19.0)),
+                            );
+                            r.request_focus();
+                        });
+                    });
+
+                if ui.input(|i| i.key_pressed(Key::Enter)) && !items.is_empty() {
+                    chosen = Some(sel);
+                }
+
+                ui.add_space(10.0);
+
+                if items.is_empty() {
+                    ui.vertical_centered(|ui| {
+                        ui.add_space(28.0);
+                        ui.label(bold("Can't seem to find what you're looking for?").size(15.0).color(t.header_primary));
+                        ui.add_space(4.0);
+                        ui.label(RichText::new("Try searching with @, #, !, *, or > for quick commands.").size(13.0).color(t.text_muted));
+                        ui.add_space(28.0);
+                    });
+                } else {
+                    ScrollArea::vertical().id_salt("switcher_results").max_height(340.0).show(ui, |ui| {
+                        let mut last_section: Option<&str> = None;
+                        for (i, item) in items.iter().enumerate() {
+                            if last_section != Some(item.section) {
+                                if last_section.is_some() {
+                                    ui.add_space(6.0);
+                                }
+                                ui.label(RichText::new(item.section).size(11.0).strong().color(t.text_muted));
+                                ui.add_space(3.0);
+                                last_section = Some(item.section);
+                            }
+
+                            let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 38.0), Sense::click());
+                            let resp = resp.on_hover_cursor(egui::CursorIcon::PointingHand);
+                            let is_sel = i == sel;
+                            if is_sel && nav_moved {
+                                resp.scroll_to_me(Some(egui::Align::Center));
+                            }
+                            if resp.hovered() && !nav_moved {
+                                sel = i;
+                            }
+                            if is_sel || resp.hovered() {
+                                ui.painter().rect_filled(rect, 6.0, if is_sel { crate::style::overlay(0.14) } else { t.bg_hover });
+                            }
+
+                            let av = Rect::from_center_size(pos2(rect.left() + 20.0, rect.center().y), vec2(24.0, 24.0));
+                            match item.icon {
+                                SwitchIcon::Avatar | SwitchIcon::Server => {
+                                    paint_avatar(ui, av, item.avatar.clone(), &item.label);
+                                }
+                                SwitchIcon::TextChannel => {
+                                    super::paint_hashtag(ui.painter(), Rect::from_center_size(av.center(), vec2(17.0, 17.0)), if item.unread { t.header_primary } else { t.text_muted });
+                                }
+                                SwitchIcon::VoiceChannel => {
+                                    ui.painter().text(av.center(), Align2::CENTER_CENTER, icon::VOICE, icon_font(16.0), t.text_muted);
+                                }
+                                SwitchIcon::Command => {
+                                    ui.painter().circle_filled(av.center(), 11.0, Color32::from_rgb(0x58, 0x65, 0xf2).gamma_multiply(0.22));
+                                    ui.painter().text(av.center(), Align2::CENTER_CENTER, ">", FontId::monospace(14.0), Color32::from_rgb(0x94, 0x9c, 0xf7));
+                                }
+                            }
+
+                            let label_color = if item.unread || is_sel { t.header_primary } else { t.text_normal };
+                            let label_font = if item.unread { crate::style::medium(15.0) } else { FontId::proportional(15.0) };
+                            ui.painter().text(pos2(rect.left() + 42.0, rect.center().y), Align2::LEFT_CENTER, &item.label, label_font, label_color);
+
+                            let mut right_x = rect.right() - 10.0;
+                            if item.mentions > 0 {
+                                let pill_txt = if item.mentions > 99 { "99+".into() } else { item.mentions.to_string() };
+                                let pill = Rect::from_center_size(pos2(right_x - 12.0, rect.center().y), vec2(24.0, 16.0));
+                                ui.painter().rect_filled(pill, 8.0, Color32::from_rgb(0xed, 0x42, 0x45));
+                                ui.painter().text(pill.center(), Align2::CENTER_CENTER, pill_txt, FontId::proportional(11.0), Color32::WHITE);
+                                right_x = pill.left() - 8.0;
+                            } else if item.unread {
+                                ui.painter().circle_filled(pos2(right_x - 4.0, rect.center().y), 3.5, t.header_primary);
+                                right_x -= 14.0;
+                            }
+                            ui.painter().text(pos2(right_x, rect.center().y), Align2::RIGHT_CENTER, &item.sub, FontId::proportional(12.0), t.text_muted);
+
+                            if resp.clicked() {
+                                chosen = Some(i);
+                            }
+                        }
+                    });
+                }
+
+                // Discord-style PROTIP footer
+                ui.add_space(10.0);
+                let line_y = ui.cursor().top();
+                ui.painter().hline(ui.max_rect().x_range(), line_y, Stroke::new(1.0_f32, t.border_subtle));
+                ui.add_space(8.0);
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new("PROTIP:").size(11.5).strong().color(Color32::from_rgb(0x23, 0xa5, 0x5a)));
+                    ui.label(RichText::new("Start searches with @, #, !, *, or > to narrow results.").size(11.5).color(t.text_muted));
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.label(RichText::new("↑↓ Navigate  ↵ Open").size(11.0).color(t.text_muted));
+                    });
+                });
+            });
+
+        ctx.data_mut(|d| {
+            d.insert_temp(sel_id, sel);
+            d.insert_temp(last_q_id, query.clone());
+        });
+
         if let Some(i) = chosen {
-            match items.swap_remove(i).3 {
+            let target = items.swap_remove(i).target;
+            self.settings_open = false;
+            match target {
                 SwitchTo::Channel(id) => {
                     let guild = self.store.channels.get(&id).and_then(|c| c.guild_id);
                     self.current_guild = guild;
                     self.select_channel(Some(id));
                 }
+                SwitchTo::Voice(id) => {
+                    let guild = self.store.channels.get(&id).and_then(|c| c.guild_id);
+                    self.current_guild = guild;
+                    self.join_voice(id);
+                }
                 SwitchTo::User(id) => self.open_dm_with(id, String::new()),
                 SwitchTo::Guild(id) => self.select_guild(Some(id)),
+                SwitchTo::Settings(tab) => {
+                    self.settings_tab = tab;
+                    self.settings_open = true;
+                }
+                SwitchTo::ToggleMute => self.toggle_self_mute(),
+                SwitchTo::ToggleDeafen => self.toggle_self_deaf(),
+                SwitchTo::DisconnectVoice => self.leave_voice(),
+                SwitchTo::ToggleOverlayPreview => {
+                    self.overlay.preview_open = !self.overlay.preview_open;
+                    if !self.overlay.preview_open {
+                        self.overlay.unlocked = false;
+                    }
+                }
+                SwitchTo::SaveClip => self.trigger_save_clip(ctx),
+                SwitchTo::OpenGoLive => self.open_share_picker(),
             }
             return;
         }
