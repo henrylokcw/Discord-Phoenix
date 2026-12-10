@@ -1111,33 +1111,44 @@ impl RustCord {
             ("RTC Connecting…", VOICE_YELLOW)
         };
         let bold = FontId::new(14.0, egui::FontFamily::Name(crate::style::BOLD.into()));
-        let label_w = ui.painter().layout_no_wrap(label.into(), bold.clone(), color).size().x;
-        let status = Rect::from_min_size(pos2(rect.left(), rect.top() + 1.0), vec2(label_w + 30.0, 22.0));
-        let sresp = ui.interact(status, egui::Id::new("voice_status"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-        if sresp.hovered() || stats_open {
-            ui.painter().rect_filled(status, 4.0, t.bg_hover);
-        }
-        ui.painter().text(pos2(status.left() + 12.0, status.center().y), Align2::CENTER_CENTER, SIGNAL, icon_font(13.0), color);
-        ui.painter().text(pos2(status.left() + 24.0, status.center().y), Align2::LEFT_CENTER, label, bold, color);
         let tip = match ping {
             Some(ms) => format!("{ms} ms"),
             None => "Measuring ping…".into(),
         };
+        // Official Discord 2026 layout: rounded 36×36 signal icon box on the left,
+        // stacked "Voice Connected" + "vc / server" beside it, Krisp + Hangup on right.
+        let sig_box = Rect::from_center_size(pos2(rect.left() + 18.0, rect.center().y), vec2(34.0, 34.0));
+        let sig_resp = ui.interact(sig_box, egui::Id::new("voice_sig_box"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        ui.painter().rect_filled(sig_box, 8.0, if sig_resp.hovered() || stats_open { crate::style::overlay(0.14) } else { crate::style::overlay(0.08) });
+        ui.painter().rect_stroke(sig_box, 8.0, Stroke::new(1.0_f32, rgba(255, 255, 255, 18)));
+        ui.painter().text(sig_box.center(), Align2::CENTER_CENTER, SIGNAL, icon_font(16.0), color);
+
+        let text_left = sig_box.right() + 10.0;
+        let label_w = ui.painter().layout_no_wrap(label.into(), bold.clone(), color).size().x;
+        let status = Rect::from_min_size(pos2(text_left, rect.top() + 2.0), vec2((label_w + 8.0).min(rect.right() - 74.0 - text_left).max(40.0), 20.0));
+        let sresp = ui.interact(status, egui::Id::new("voice_status"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        if sresp.hovered() || stats_open {
+            ui.painter().rect_filled(status.expand2(vec2(3.0, 1.0)), 4.0, t.bg_hover);
+        }
+        ui.painter().text(pos2(status.left(), status.center().y), Align2::LEFT_CENTER, label, bold, color);
+        let sig_resp = if stats_open { sig_resp } else { sig_resp.on_hover_text(tip.clone()) };
         let sresp = if stats_open { sresp } else { sresp.on_hover_text(tip) };
-        let toggle_stats = sresp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
+        let toggle_stats = sresp.clicked() || sig_resp.clicked();
+
         // Channel / server: opens the call view.
-        let line = Rect::from_min_max(pos2(rect.left(), rect.top() + 24.0), pos2(rect.right() - 76.0, rect.bottom()));
+        let line = Rect::from_min_max(pos2(text_left, rect.top() + 23.0), pos2(rect.right() - 74.0, rect.bottom() - 1.0));
         let lresp = ui.interact(line, egui::Id::new("voice_channel_line"), Sense::click());
         let fg = if lresp.hovered() { t.interactive_hover } else { t.text_muted };
         let p = ui.painter_at(line);
-        let text = p.text(pos2(line.left() + 6.0, line.center().y), Align2::LEFT_CENTER, place_line, FontId::proportional(12.5), fg);
+        let text = p.text(pos2(line.left(), line.center().y), Align2::LEFT_CENTER, place_line, FontId::proportional(12.5), fg);
         if lresp.hovered() {
             p.hline(text.x_range(), text.bottom() - 1.0, Stroke::new(1.0_f32, fg));
         }
         let open_view = lresp.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Open the call").clicked();
-        // Voice isolation, then hang up.
+
+        // Voice isolation (Krisp waveform), then hang up.
         let iso_on = self.voice_ui.prefs.voice_isolation;
-        let iso = Rect::from_center_size(pos2(rect.right() - 52.0, rect.center().y), vec2(32.0, 32.0));
+        let iso = Rect::from_center_size(pos2(rect.right() - 50.0, rect.center().y), vec2(32.0, 32.0));
         let iresp = ui.interact(iso, egui::Id::new("voice_isolation_toggle"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         if iresp.hovered() {
             ui.painter().rect_filled(iso, 6.0, t.bg_hover);
@@ -1151,7 +1162,7 @@ impl RustCord {
         if iresp.on_hover_text(tip).clicked() {
             self.voice_ui.set_voice_isolation(!iso_on);
         }
-        let hang = Rect::from_center_size(pos2(rect.right() - 18.0, rect.center().y), vec2(32.0, 32.0));
+        let hang = Rect::from_center_size(pos2(rect.right() - 16.0, rect.center().y), vec2(32.0, 32.0));
         let resp = ui.interact(hang, egui::Id::new("voice_hangup"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         if resp.hovered() {
             ui.painter().rect_filled(hang, 6.0, t.bg_hover);
@@ -1161,39 +1172,71 @@ impl RustCord {
             self.leave_voice();
             return true;
         }
-        // Discord's row of call buttons under it: camera, Share Your Screen and the
-        // Soundboard (Activities aren't in RustCord, so they aren't shown).
-        ui.add_space(4.0);
+
+        // Official Discord 2026 row of 4 call buttons: Camera, Share Screen, Activities/Overlay, Soundboard.
+        ui.add_space(6.0);
         let (row, _) = ui.allocate_exact_size(vec2(ui.available_width(), 32.0), Sense::hover());
-        let w = (row.width() - 16.0) / 3.0;
+        let gap = 6.0;
+        let w = (row.width() - gap * 3.0) / 4.0;
+
+        // 1. Camera (with off-slash matching official Discord)
         let cam = Rect::from_min_size(row.min, vec2(w, 32.0));
         let cr = ui.interact(cam, egui::Id::new("voice_panel_camera"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         let cam_on = self.camera.on.is_some();
         let cam_ready = self.voice.as_ref().is_some_and(|v| v.connected);
         let fill = if cam_on { VOICE_GREEN } else { crate::ui::soundboard::button_fill(self.camera.pending, cr.hovered(), t) };
         ui.painter().rect_filled(cam, 8.0, fill);
-        ui.painter().rect_stroke(cam, 8.0, Stroke::new(1.0_f32, rgba(151, 151, 159, 10)));
+        ui.painter().rect_stroke(cam, 8.0, Stroke::new(1.0_f32, rgba(151, 151, 159, 14)));
         let fg = if cam_on { Color32::WHITE } else if cam_ready { t.header_primary } else { t.text_muted };
-        ui.painter().text(cam.center(), Align2::CENTER_CENTER, crate::camera::CAMERA, icon_font(18.0), fg);
+        ui.painter().text(cam.center(), Align2::CENTER_CENTER, crate::camera::CAMERA, icon_font(17.0), fg);
+        if !cam_on {
+            ui.painter().line_segment([cam.center() + vec2(-9.0, 9.0), cam.center() + vec2(9.0, -9.0)], Stroke::new(2.0_f32, fg));
+        }
         let tip = if cam_on { "Turn Off Camera" } else if self.camera.pending { "Starting your camera…" } else if cam_ready { "Turn On Camera" } else { "Turn On Camera (once you're connected)" };
         let camera_clicked = cr.on_hover_text(tip).clicked() && cam_ready;
+
+        // 2. Share Your Screen
         let live = self.go_live.is_some();
         let can_share = live || self.can_go_live();
-        let share = Rect::from_min_size(pos2(cam.right() + 8.0, row.top()), vec2(w, 32.0));
+        let share = Rect::from_min_size(pos2(cam.right() + gap, row.top()), vec2(w, 32.0));
         let sr = ui.interact(share, egui::Id::new("voice_panel_share"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         let fill = if live { crate::golive::LIVE_RED } else { crate::ui::soundboard::button_fill(false, sr.hovered(), t) };
         ui.painter().rect_filled(share, 8.0, fill);
-        ui.painter().rect_stroke(share, 8.0, Stroke::new(1.0_f32, rgba(151, 151, 159, 10)));
+        ui.painter().rect_stroke(share, 8.0, Stroke::new(1.0_f32, rgba(151, 151, 159, 14)));
         let fg = if live { Color32::WHITE } else if can_share { t.header_primary } else { t.text_muted };
-        ui.painter().text(share.center(), Align2::CENTER_CENTER, crate::golive::SCREEN, icon_font(18.0), fg);
+        ui.painter().text(share.center(), Align2::CENTER_CENTER, crate::golive::SCREEN, icon_font(17.0), fg);
         let tip = if live { "Stop Streaming" } else if can_share { "Share Your Screen" } else { "Share Your Screen (once you're connected)" };
         let share_clicked = sr.on_hover_text(tip).clicked();
-        let sb = Rect::from_min_size(pos2(share.right() + 8.0, row.top()), vec2(w, 32.0));
+
+        // 3. Activities / Overlay Widgets
+        let act = Rect::from_min_size(pos2(share.right() + gap, row.top()), vec2(w, 32.0));
+        let ar = ui.interact(act, egui::Id::new("voice_panel_activities"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        let ov_active = self.overlay.unlocked || self.overlay.preview_open;
+        let fill = if ov_active { Color32::from_rgb(0x58, 0x65, 0xf2) } else { crate::ui::soundboard::button_fill(false, ar.hovered(), t) };
+        ui.painter().rect_filled(act, 8.0, fill);
+        ui.painter().rect_stroke(act, 8.0, Stroke::new(1.0_f32, rgba(151, 151, 159, 14)));
+        ui.painter().text(act.center(), Align2::CENTER_CENTER, crate::style::icon::APPS, icon_font(17.0), if ov_active { Color32::WHITE } else { t.header_primary });
+        if ar.on_hover_text("Activities & Game Overlay").clicked() {
+            if self.prefs.overlay.enabled {
+                if self.overlay.unlocked {
+                    self.overlay.unlocked = false;
+                } else {
+                    self.overlay.preview_open = true;
+                    self.overlay.unlocked = true;
+                }
+            } else {
+                self.settings_tab = crate::app::SettingsTab::GameOverlay;
+                self.settings_open = true;
+            }
+        }
+
+        // 4. Soundboard
+        let sb = Rect::from_min_size(pos2(act.right() + gap, row.top()), vec2(w, 32.0));
         let br = ui.interact(sb, egui::Id::new("voice_panel_soundboard"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         let sb_open = self.soundboard_open();
         ui.painter().rect_filled(sb, 8.0, crate::ui::soundboard::button_fill(sb_open, br.hovered(), t));
-        ui.painter().rect_stroke(sb, 8.0, Stroke::new(1.0_f32, rgba(151, 151, 159, 10)));
-        ui.painter().text(sb.center(), Align2::CENTER_CENTER, crate::ui::soundboard::SOUNDBOARD, icon_font(18.0), t.header_primary);
+        ui.painter().rect_stroke(sb, 8.0, Stroke::new(1.0_f32, rgba(151, 151, 159, 14)));
+        ui.painter().text(sb.center(), Align2::CENTER_CENTER, crate::ui::soundboard::SOUNDBOARD, icon_font(17.0), t.header_primary);
         self.soundboard_anchor(sb);
         if br.on_hover_text("Open Soundboard").clicked() {
             self.toggle_soundboard(sb);

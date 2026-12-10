@@ -31,7 +31,7 @@ pub enum TrayAction {
 }
 
 #[cfg(windows)]
-pub use win::{animate_close, ask_others_to_quit, bring_to_front, from_tray, install_snap_layout, is_foreground, max_button_hovered, notify, others_running, remove, round_corners, set_badge, set_max_button_rect, set_window_icons, start, system_animations, system_high_contrast, system_light_theme, take_keyboard_focus, to_tray};
+pub use win::{animate_close, ask_others_to_quit, bring_to_front, from_tray, install_snap_layout, is_foreground, max_button_hovered, notify, others_running, primary_monitor_size, remove, round_corners, set_badge, set_max_button_rect, set_window_icons, start, style_overlay_window, system_animations, system_high_contrast, system_light_theme, take_keyboard_focus, to_tray};
 #[cfg(target_os = "linux")]
 pub use linux::{remove, start};
 
@@ -49,6 +49,12 @@ pub fn to_tray(_: isize) {}
 pub fn from_tray(_: isize) {}
 #[cfg(not(windows))]
 pub fn animate_close(_: isize) {}
+#[cfg(not(windows))]
+pub fn primary_monitor_size() -> (f32, f32) {
+    (1920.0, 1080.0)
+}
+#[cfg(not(windows))]
+pub fn style_overlay_window(_title: &str, _alpha: u8, _click_through: bool, _rounded: bool) {}
 #[cfg(not(windows))]
 pub fn bring_to_front(_: isize) {}
 #[cfg(not(windows))]
@@ -672,6 +678,42 @@ mod win {
         let pref = DWMWCP_ROUND;
         unsafe {
             DwmSetWindowAttribute(hwnd as HWND, DWMWA_WINDOW_CORNER_PREFERENCE as u32, &pref as *const _ as *const core::ffi::c_void, std::mem::size_of_val(&pref) as u32);
+        }
+    }
+
+    /// Primary monitor physical dimensions in pixels (used to size and position
+    /// Discord (Phoenix)'s full-screen Overlay v3 layout canvas and pinned widgets).
+    pub fn primary_monitor_size() -> (f32, f32) {
+        unsafe {
+            let w = GetSystemMetrics(SM_CXSCREEN).max(800) as f32;
+            let h = GetSystemMetrics(SM_CYSCREEN).max(600) as f32;
+            (w, h)
+        }
+    }
+
+    /// Apply translucent layered alpha + optional click-through + rounded corners
+    /// to an auxiliary Game Overlay viewport identified by its unique window title.
+    pub fn style_overlay_window(title: &str, alpha: u8, click_through: bool, rounded: bool) {
+        let wide_title = wide(title);
+        unsafe {
+            let h = FindWindowW(std::ptr::null(), wide_title.as_ptr());
+            if h.is_null() {
+                return;
+            }
+            let cur = GetWindowLongW(h, GWL_EXSTYLE);
+            let mut next = (cur | WS_EX_LAYERED as i32 | WS_EX_TOOLWINDOW as i32) & !(WS_EX_APPWINDOW as i32);
+            if click_through {
+                next |= WS_EX_TRANSPARENT as i32 | WS_EX_NOACTIVATE as i32;
+            } else {
+                next &= !(WS_EX_TRANSPARENT as i32 | WS_EX_NOACTIVATE as i32);
+            }
+            if next != cur {
+                SetWindowLongW(h, GWL_EXSTYLE, next);
+            }
+            SetLayeredWindowAttributes(h, 0, alpha, LWA_ALPHA);
+            if rounded {
+                round_corners(h as isize);
+            }
         }
     }
 

@@ -962,31 +962,57 @@ impl RustCord {
             });
         ui.add_space(12.0);
 
-        // Live Overlay preview & lock controls
+        // Live Overlay layout editor & quick controls
+        let lock_key_str = self.prefs.overlay.lock_keybind.label();
         ui.horizontal(|ui| {
-            let preview_lbl = if self.overlay.preview_open { "Hide Live Overlay" } else { "Launch / Preview Overlay" };
-            let prev_btn = ui
+            let edit_lbl = if self.overlay.unlocked {
+                "Lock In-Game Overlay".to_string()
+            } else {
+                format!("Open In-Game Widgets ({lock_key_str})")
+            };
+            let edit_btn = ui
                 .add_enabled(
                     self.prefs.overlay.enabled,
-                    Button::new(RichText::new(preview_lbl).color(Color32::WHITE))
-                        .fill(if self.overlay.preview_open { DANGER_RED } else { BRAND })
+                    Button::new(RichText::new(edit_lbl).color(Color32::WHITE))
+                        .fill(if self.overlay.unlocked { DANGER_RED } else { BRAND })
                         .rounding(6.0),
                 )
                 .on_hover_cursor(egui::CursorIcon::PointingHand);
-            if prev_btn.clicked() {
-                self.overlay.preview_open = !self.overlay.preview_open;
-                if !self.overlay.preview_open {
+            if edit_btn.clicked() {
+                if self.overlay.unlocked {
                     self.overlay.unlocked = false;
+                    self.overlay.widgets_menu_open = false;
+                } else {
+                    self.overlay.preview_open = true;
+                    self.overlay.unlocked = true;
                 }
             }
-            if self.overlay_visible() {
-                let lock_lbl = if self.overlay.unlocked { "Lock Overlay" } else { "Unlock & Drag Overlay" };
-                let lock_btn = ui
-                    .add(Button::new(RichText::new(lock_lbl).color(t.header_primary)).fill(overlay(0.1)).rounding(6.0))
-                    .on_hover_cursor(egui::CursorIcon::PointingHand);
-                if lock_btn.clicked() {
-                    self.overlay.unlocked = !self.overlay.unlocked;
-                }
+
+            let reset_btn = ui
+                .add(
+                    Button::new(RichText::new("↺ Reset Default Layout").color(t.header_primary))
+                        .fill(overlay(0.1))
+                        .stroke(Stroke::new(1.0_f32, t.border_subtle))
+                        .rounding(6.0),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            if reset_btn.clicked() {
+                self.prefs.overlay.reset_default_layout();
+                changed = true;
+                self.toast("Overlay widget layout reset to default.", false);
+            }
+
+            let hide_lbl = if self.prefs.overlay.hide_all { "Show All Widgets" } else { "Hide All" };
+            let hide_btn = ui
+                .add(
+                    Button::new(RichText::new(hide_lbl).color(t.header_primary))
+                        .fill(overlay(0.08))
+                        .rounding(6.0),
+                )
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            if hide_btn.clicked() {
+                self.prefs.overlay.hide_all = !self.prefs.overlay.hide_all;
+                changed = true;
             }
         });
 
@@ -1024,21 +1050,55 @@ impl RustCord {
 
         // ---- Widgets ----
         section(ui, t, 1, "Widgets");
-        ui.label(RichText::new("Choose what shows up in your overlay.").size(13.5).color(t.text_muted));
+        ui.label(
+            RichText::new("Choose what shows up in your overlay and pin widgets to stay visible while locked.")
+                .size(13.5)
+                .color(t.text_muted),
+        );
         ui.add_space(12.0);
 
-        for (title, desc, slot) in [
-            ("Voice", "Who's talking in your call", &mut self.prefs.overlay.widget_voice),
-            ("Quick Actions", "Mute, deafen and more", &mut self.prefs.overlay.widget_quick_actions),
-            ("Notifications", "Messages, calls and invites", &mut self.prefs.overlay.widget_notifications),
-            ("Activity", "What friends are playing", &mut self.prefs.overlay.widget_activity),
-            ("Video", "Cameras in your call", &mut self.prefs.overlay.widget_video),
-            ("Streams", "Streams in your call", &mut self.prefs.overlay.widget_streams),
+        for (title, desc, enabled_slot, pin_slot) in [
+            ("Voice", "Who's talking in your call", &mut self.prefs.overlay.widget_voice, &mut self.prefs.overlay.layout_voice.pinned),
+            ("Quick Actions", "Mute, deafen, camera, screen share, clips and more", &mut self.prefs.overlay.widget_quick_actions, &mut self.prefs.overlay.layout_quick_actions.pinned),
+            ("Notifications", "Messages, calls and invites", &mut self.prefs.overlay.widget_notifications, &mut self.prefs.overlay.layout_notifications.pinned),
+            ("Activity", "What you and your friends are playing", &mut self.prefs.overlay.widget_activity, &mut self.prefs.overlay.layout_activity.pinned),
+            ("Video", "Cameras in your call", &mut self.prefs.overlay.widget_video, &mut self.prefs.overlay.layout_video.pinned),
+            ("Streams", "Streams in your call", &mut self.prefs.overlay.widget_streams, &mut self.prefs.overlay.layout_streams.pinned),
         ] {
-            if let Some(on) = toggle_row(ui, t, title, desc, *slot) {
-                *slot = on;
-                changed = true;
-            }
+            ui.horizontal_top(|ui| {
+                let w = (ui.available_width() - 140.0).max(160.0);
+                ui.vertical(|ui| {
+                    ui.set_width(w);
+                    ui.label(RichText::new(title).font(crate::style::medium(16.0)).color(t.header_primary));
+                    ui.add_space(2.0);
+                    ui.add(egui::Label::new(RichText::new(desc).size(14.0).color(t.text_muted)).wrap());
+                });
+                ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                    ui.spacing_mut().item_spacing.x = 10.0;
+                    if switch(ui, t, enabled_slot).changed() {
+                        changed = true;
+                    }
+                    let pin_btn = ui
+                        .add_enabled(
+                            *enabled_slot,
+                            Button::new(
+                                RichText::new(if *pin_slot { "Pinned" } else { "Pin" })
+                                    .size(11.5)
+                                    .color(if *pin_slot { Color32::WHITE } else { t.text_muted }),
+                            )
+                            .fill(if *pin_slot { BRAND.gamma_multiply(0.45) } else { overlay(0.08) })
+                            .stroke(Stroke::new(1.0_f32, if *pin_slot { BRAND } else { t.border_subtle }))
+                            .rounding(5.0),
+                        )
+                        .on_hover_cursor(egui::CursorIcon::PointingHand)
+                        .on_hover_text("Keep this widget visible in-game when overlay is locked");
+                    if pin_btn.clicked() {
+                        *pin_slot = !*pin_slot;
+                        changed = true;
+                    }
+                });
+            });
+            ui.add_space(16.0);
         }
 
         // ---- Voice Widget ----

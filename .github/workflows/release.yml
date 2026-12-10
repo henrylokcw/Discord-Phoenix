@@ -198,11 +198,9 @@ jobs:
           ## Discord (Phoenix) $tag
 
           ### Changes
-          - **Fixed Ctrl+K Quick Switcher Freeze ("Not Responding"):** Fixed a re-entrant \`egui::Context\` RwLock deadlock in \`Action::QuickSwitcher\` (\`ctx.cumulative_pass_nr()\` called inside \`ctx.data_mut(...)\`) that froze the UI thread whenever \`Ctrl+K\` was pressed, and optimized channel indexing so \`Ctrl+K\` opens instantaneously even with many servers.
-          - **Cross-Platform In-App Updater (Windows, macOS & Linux):** The **Check for Updates** / **Update** / **Restart to Update** flow and automatic update checks in **Settings → About** now work natively on every OS:
-            - **Windows:** downloads & SHA-256 verifies \`discord-phoenix.exe\` and replaces it in place.
-            - **macOS:** downloads & SHA-256 verifies the universal \`.dmg\`, silently mounts it via \`hdiutil\`, updates \`Discord (Phoenix).app\` (with native admin prompt if \`/Applications\` requires elevation), and relaunches the updated app bundle.
-            - **Linux:** downloads & SHA-256 verifies \`.tar.gz\` for user-writable installs (instant atomic binary swap) or \`.deb\` / \`.rpm\` via \`pkexec\` for system package installs.
+          - **Official Discord Voice Connected Panel & Detected Game Activity Strip:** Updated the bottom-left Voice Connected card to match official Discord 2026 (rounded signal-icon box beside stacked channel/server lines, 4-button row with slashed Camera, Share Screen, Activities/Overlay, and Soundboard), and added the detected-game activity strip right above it displaying the game's real Discord icon, title, sharing status, and quick Stream button.
+          - **Official Discord Overlay v3 & In-Game Widgets (SHIFT + ~):** Pressing **SHIFT + ~** (or clicking **Open In-Game Widgets** in **Settings → Game Overlay**) opens a full-screen translucent Discord Overlay v3 layout canvas with the top-right toolbar (**Widgets** menu, **Hide All**, **Reset Default Layout**, **Settings**, **Close**) and 6 independent draggable, pinnable widgets (**Quick Actions**, **Notifications**, **Voice**, **Activity**, **Video**, **Streams**). When locked, only pinned widgets stay visible in-game as compact click-through floating HUDs.
+          - **Synced Game Overlay Settings:** Added per-widget **Pin** controls, **Open In-Game Widgets**, **Hide All**, and **Reset Default Layout** directly inside **Settings → Games & Apps → Game Overlay**.
 
           ### Downloads
           - **Windows (x64):** \`discord-phoenix.exe\` — run directly, no admin required.

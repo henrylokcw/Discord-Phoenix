@@ -522,6 +522,23 @@ impl Default for RegisteredGame {
     }
 }
 
+/// Per-widget screen position (normalized `0.0..=1.0` of monitor width/height)
+/// and pin state for Discord (Phoenix)'s Overlay v3 in-game widgets.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct WidgetLayout {
+    pub x: f32,
+    pub y: f32,
+    /// When pinned, this widget stays visible in-game even while the overlay is locked.
+    pub pinned: bool,
+}
+
+impl Default for WidgetLayout {
+    fn default() -> Self {
+        Self { x: 0.02, y: 0.02, pinned: false }
+    }
+}
+
 /// Settings → Games & Apps → Game Overlay.
 #[derive(Clone, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
@@ -530,13 +547,22 @@ pub struct OverlayPrefs {
     pub legacy_enabled: bool,
     pub lock_keybind: crate::hotkey::KeyCombo,
     pub clickable_regions: bool,
-    // Widgets
+    // Widgets enabled
     pub widget_voice: bool,
     pub widget_quick_actions: bool,
     pub widget_notifications: bool,
     pub widget_activity: bool,
     pub widget_video: bool,
     pub widget_streams: bool,
+    // Per-widget positions & pin states (matching Discord's Overlay v3 default layout)
+    pub layout_quick_actions: WidgetLayout,
+    pub layout_notifications: WidgetLayout,
+    pub layout_voice: WidgetLayout,
+    pub layout_activity: WidgetLayout,
+    pub layout_video: WidgetLayout,
+    pub layout_streams: WidgetLayout,
+    /// Master "Hide All" toggle from the unlocked overlay toolbar.
+    pub hide_all: bool,
     // Voice Widget
     /// true = Large, false = Small
     pub avatar_large: bool,
@@ -552,9 +578,21 @@ pub struct OverlayPrefs {
     pub notif_go_live: bool,
     pub notif_game_activity: bool,
     pub notif_now_playing: bool,
-    // Floating HUD screen position
+    // Legacy single-position fallback
     pub pos_x: f32,
     pub pos_y: f32,
+}
+
+impl OverlayPrefs {
+    pub fn reset_default_layout(&mut self) {
+        self.layout_quick_actions = WidgetLayout { x: 0.34, y: 0.015, pinned: false };
+        self.layout_notifications = WidgetLayout { x: 0.012, y: 0.015, pinned: true };
+        self.layout_voice = WidgetLayout { x: 0.012, y: 0.34, pinned: true };
+        self.layout_activity = WidgetLayout { x: 0.81, y: 0.34, pinned: false };
+        self.layout_video = WidgetLayout { x: 0.012, y: 0.78, pinned: false };
+        self.layout_streams = WidgetLayout { x: 0.79, y: 0.76, pinned: false };
+        self.hide_all = false;
+    }
 }
 
 impl Default for OverlayPrefs {
@@ -570,6 +608,13 @@ impl Default for OverlayPrefs {
             widget_activity: true,
             widget_video: true,
             widget_streams: true,
+            layout_quick_actions: WidgetLayout { x: 0.34, y: 0.015, pinned: false },
+            layout_notifications: WidgetLayout { x: 0.012, y: 0.015, pinned: true },
+            layout_voice: WidgetLayout { x: 0.012, y: 0.34, pinned: true },
+            layout_activity: WidgetLayout { x: 0.81, y: 0.34, pinned: false },
+            layout_video: WidgetLayout { x: 0.012, y: 0.78, pinned: false },
+            layout_streams: WidgetLayout { x: 0.79, y: 0.76, pinned: false },
+            hide_all: false,
             avatar_large: true,
             display_names: 0,
             display_users: 0,

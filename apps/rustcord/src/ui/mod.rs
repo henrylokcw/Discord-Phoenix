@@ -566,11 +566,28 @@ impl RustCord {
         members_fit_for_width(ctx.screen_rect().width(), self.prefs.sidebar_width)
     }
 
+    /// Active game (if any) shown in the official Discord detected-game strip
+    /// above the Voice Connected / User panel.
+    pub fn active_panel_game(&self) -> Option<&crate::game_detect::DetectedGame> {
+        self.detected_games.iter().find(|g| {
+            self.prefs
+                .registered_games
+                .iter()
+                .find(|r| r.exe.eq_ignore_ascii_case(&g.exe))
+                .map_or(true, |r| r.enabled)
+        })
+    }
+
+    pub fn game_activity_panel_height(&self) -> f32 {
+        if self.active_panel_game().is_some() { 52.0 } else { 0.0 }
+    }
+
     /// The floating user panel's height (Discord's --custom-app-panels-height):
-    /// the 56 px account row inside a 1 px border, plus "Voice Connected" in a call.
+    /// the 56 px account row inside a 1 px border, plus "Voice Connected" in a
+    /// call and the detected game activity strip when a game is running.
     pub fn user_panel_height(&self) -> f32 {
-        let voice = if self.voice.is_some() { 88.0 } else { 0.0 };
-        58.0 + voice + self.spotify_panel_height()
+        let voice = if self.voice.is_some() { 94.0 } else { 0.0 };
+        58.0 + voice + self.game_activity_panel_height() + self.spotify_panel_height()
     }
 
     /// Space the server and channel lists stop short of the window's bottom:
@@ -578,6 +595,95 @@ impl RustCord {
     /// panel's height + 8 − 16), so nothing shows beside or below the panel.
     pub fn lists_bottom_gap(&self) -> f32 {
         self.user_panel_height() + 8.0 - 16.0
+    }
+
+    /// Official Discord detected-game strip sitting at the top of the bottom-left
+    /// user card: 32 px game icon, game name + "Not Sharing ▾" / "Sharing Screen ▾",
+    /// and a quick Share Screen / Go Live button on the right.
+    fn game_activity_panel_ui(&mut self, ui: &mut Ui, area: Rect, t: &Theme) {
+        let Some(game) = self.active_panel_game().cloned() else { return };
+        let live = self.go_live.is_some();
+        let in_voice = self.voice.is_some();
+
+        let icon_rect = Rect::from_center_size(pos2(area.left() + 26.0, area.center().y), vec2(32.0, 32.0));
+        if let Some(url) = game.icon_url() {
+            egui::Image::new(url).texture_options(SMOOTH).rounding(6.0).paint_at(ui, icon_rect);
+        } else {
+            ui.painter().rect_filled(icon_rect, 6.0, crate::style::overlay(0.12));
+            ui.painter().text(icon_rect.center(), Align2::CENTER_CENTER, icon::GAME_CONTROLLER, icon_font(17.0), t.header_primary);
+        }
+
+        let share_rect = Rect::from_center_size(pos2(area.right() - 24.0, area.center().y), vec2(32.0, 32.0));
+        let share_resp = ui
+            .interact(share_rect, egui::Id::new("game_strip_share"), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        if share_resp.hovered() || live {
+            let fill = if live { Color32::from_rgb(0x23, 0xa5, 0x5a).gamma_multiply(0.25) } else { crate::style::overlay(0.1) };
+            ui.painter().rect_filled(share_rect, 6.0, fill);
+        }
+        let share_color = if live {
+            Color32::from_rgb(0x23, 0xa5, 0x5a)
+        } else if share_resp.hovered() {
+            t.header_primary
+        } else {
+            t.interactive_normal
+        };
+        ui.painter().text(share_rect.center(), Align2::CENTER_CENTER, crate::golive::SCREEN, icon_font(17.0), share_color);
+        let share_tip = if live {
+            "Stop Streaming"
+        } else if in_voice {
+            "Stream this game"
+        } else {
+            "Join a voice channel to stream this game"
+        };
+        if share_resp.on_hover_text(share_tip).clicked() {
+            if live {
+                self.stop_go_live();
+            } else if in_voice {
+                self.open_share_picker();
+            } else {
+                self.toast(format!("Join a voice channel to stream {}.", game.name), false);
+            }
+        }
+
+        let info_rect = Rect::from_min_max(pos2(icon_rect.right() + 10.0, area.top() + 4.0), pos2(share_rect.left() - 6.0, area.bottom() - 4.0));
+        let info_resp = ui
+            .interact(info_rect, egui::Id::new("game_strip_info"), Sense::click())
+            .on_hover_cursor(egui::CursorIcon::PointingHand);
+        let p = ui.painter_at(info_rect);
+        p.text(
+            pos2(info_rect.left(), area.center().y - 8.0),
+            Align2::LEFT_CENTER,
+            &game.name,
+            crate::style::medium(14.0),
+            t.header_primary,
+        );
+        let sub_text = if live { "Sharing Screen" } else { "Not Sharing" };
+        let sub_color = if live {
+            Color32::from_rgb(0x23, 0xa5, 0x5a)
+        } else if info_resp.hovered() {
+            t.interactive_hover
+        } else {
+            t.text_muted
+        };
+        let sub_galley = p.text(
+            pos2(info_rect.left(), area.center().y + 9.0),
+            Align2::LEFT_CENTER,
+            sub_text,
+            FontId::proportional(12.5),
+            sub_color,
+        );
+        p.text(
+            pos2(sub_galley.right() + 5.0, area.center().y + 9.5),
+            Align2::LEFT_CENTER,
+            icon::CHEVRON_DOWN,
+            icon_font(9.5),
+            sub_color,
+        );
+        if info_resp.on_hover_text("Registered Games & Activity").clicked() {
+            self.settings_tab = crate::app::SettingsTab::RegisteredGames;
+            self.settings_open = true;
+        }
     }
 
     fn floating_user_panel(&mut self, ctx: &egui::Context, sidebar_right: f32) {
@@ -603,15 +709,24 @@ impl RustCord {
                 }
                 ui.painter().rect_stroke(rect, 8.0, Stroke::new(1.0_f32, t.border_subtle));
                 let account = Rect::from_min_max(pos2(rect.left(), rect.bottom() - 58.0), rect.max);
-                // Top down: the Spotify controller, the call, your account.
+                // Top down: detected game activity, Spotify controller, voice connected, your account.
+                let mut cur_y = rect.top();
+                let game_h = self.game_activity_panel_height();
+                if game_h > 0.0 {
+                    let area = Rect::from_min_size(pos2(rect.left(), cur_y), vec2(rect.width(), game_h));
+                    self.game_activity_panel_ui(ui, area, &t);
+                    cur_y += game_h;
+                    ui.painter().hline(rect.x_range(), cur_y, Stroke::new(1.0_f32, t.border_subtle));
+                }
                 let spotify_h = self.spotify_panel_height();
                 if spotify_h > 0.0 {
-                    let area = Rect::from_min_size(rect.min, vec2(rect.width(), spotify_h));
+                    let area = Rect::from_min_size(pos2(rect.left(), cur_y), vec2(rect.width(), spotify_h));
                     self.spotify_panel_ui(ui, area, &t);
-                    ui.painter().hline(rect.x_range(), area.bottom(), Stroke::new(1.0_f32, t.border_subtle));
+                    cur_y += spotify_h;
+                    ui.painter().hline(rect.x_range(), cur_y, Stroke::new(1.0_f32, t.border_subtle));
                 }
                 if in_voice {
-                    let top = Rect::from_min_max(pos2(rect.left() + 6.0, rect.top() + spotify_h + 6.0), pos2(rect.right() - 6.0, account.top()));
+                    let top = Rect::from_min_max(pos2(rect.left() + 8.0, cur_y + 8.0), pos2(rect.right() - 8.0, account.top()));
                     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(top).layout(egui::Layout::top_down(egui::Align::Min)));
                     self.voice_panel(&mut child, &t);
                     ui.painter().hline(rect.x_range(), account.top(), Stroke::new(1.0_f32, t.border_subtle));

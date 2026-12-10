@@ -17,6 +17,8 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 pub struct DetectedGame {
     pub app_id: String,
     pub name: String,
+    /// Discord CDN app icon hash (from `/applications/detectable`), if available.
+    pub icon: Option<String>,
     /// Normalized lowercase executable key (e.g. `"cs2.exe"`, `"minecraft"`).
     pub exe: String,
     /// True when matched in Discord's official `/applications/detectable` DB.
@@ -25,6 +27,15 @@ pub struct DetectedGame {
 }
 
 impl DetectedGame {
+    /// Official Discord CDN icon URL for this game, if known.
+    pub fn icon_url(&self) -> Option<String> {
+        let hash = self.icon.as_deref().filter(|s| !s.is_empty())?;
+        if self.app_id.is_empty() {
+            return None;
+        }
+        Some(format!("https://cdn.discordapp.com/app-icons/{}/{hash}.png?size=64", self.app_id))
+    }
+
     /// Convert into a Discord gateway Op 3 activity object (`type: 0` = Playing).
     pub fn to_gateway(&self) -> Value {
         if self.app_id.is_empty() {
@@ -82,6 +93,8 @@ struct RawDetectable {
     id: String,
     name: String,
     #[serde(default)]
+    icon: Option<String>,
+    #[serde(default)]
     executables: Vec<RawExecutable>,
 }
 
@@ -107,6 +120,7 @@ struct ExeRule {
 struct GameEntry {
     id: String,
     name: String,
+    icon: Option<String>,
     name_lower: String,
     rules: Vec<ExeRule>,
 }
@@ -196,6 +210,7 @@ impl DetectableDb {
                 id: g.id,
                 name_lower: g.name.to_ascii_lowercase(),
                 name: g.name,
+                icon: g.icon,
                 rules,
             });
         }
@@ -208,9 +223,9 @@ impl DetectableDb {
 
     /// Match a list of `(normalized_full_path_or_basename, window_titles_lower)`
     /// against the detectable games database.
-    /// Returns `(app_id, name, matched_basename)`.
-    pub fn match_processes(&self, procs: &[(String, Vec<String>)]) -> Vec<(String, String, String)> {
-        let mut found: Vec<(String, String, String)> = Vec::new();
+    /// Returns `(app_id, name, icon_hash, matched_basename)`.
+    pub fn match_processes(&self, procs: &[(String, Vec<String>)]) -> Vec<(String, String, Option<String>, String)> {
+        let mut found: Vec<(String, String, Option<String>, String)> = Vec::new();
         let mut seen_ids: HashSet<String> = HashSet::new();
 
         for (proc_path, titles) in procs {
@@ -250,7 +265,7 @@ impl DetectableDb {
 
             if let Some((_, game)) = best {
                 if seen_ids.insert(game.id.clone()) {
-                    found.push((game.id.clone(), game.name.clone(), base.to_string()));
+                    found.push((game.id.clone(), game.name.clone(), game.icon.clone(), base.to_string()));
                 }
             }
         }
@@ -377,12 +392,12 @@ where
             let mut next_active: HashMap<String, DetectedGame> = HashMap::new();
             let mut matched_exes: HashSet<String> = HashSet::new();
 
-            for (app_id, name, exe) in db.match_processes(&scanned) {
+            for (app_id, name, icon, exe) in db.match_processes(&scanned) {
                 matched_exes.insert(exe.clone());
                 let key = format!("app:{app_id}");
                 let entry = active.remove(&key).unwrap_or_else(|| {
                     log::info!("game_detect: started playing {name} ({app_id})");
-                    DetectedGame { app_id, name, exe, verified: true, start_ms: ts }
+                    DetectedGame { app_id, name, icon, exe, verified: true, start_ms: ts }
                 });
                 next_active.insert(key, entry);
             }
@@ -409,6 +424,7 @@ where
                             DetectedGame {
                                 app_id: String::new(),
                                 name: rule.name.clone(),
+                                icon: None,
                                 exe: rule_base.to_string(),
                                 verified: false,
                                 start_ms: ts,
@@ -778,8 +794,8 @@ mod tests {
         assert_eq!(
             matched,
             vec![
-                ("111".into(), "Counter-Strike 2".into(), "cs2.exe".into()),
-                ("333".into(), "Minecraft".into(), "javaw.exe".into())
+                ("111".into(), "Counter-Strike 2".into(), None, "cs2.exe".into()),
+                ("333".into(), "Minecraft".into(), None, "javaw.exe".into())
             ]
         );
     }
