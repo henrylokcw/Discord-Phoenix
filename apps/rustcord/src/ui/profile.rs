@@ -9,7 +9,6 @@ use super::motion::{self, Motion};
 use super::profile_theme as theme;
 use super::{paint_avatar, paint_status_dot, status_label, SizedOffScreen};
 use crate::app::RustCord;
-use crate::store::ChannelRow;
 use crate::style::{bold, icon, icon_font, overlay};
 use discord::model::{channel_kind, Id, Message, User};
 use discord::settings_proto::CustomStatus;
@@ -4036,66 +4035,84 @@ impl RustCord {
                     });
                 }
             }
-            for row in self.store.channel_rows(*gid) {
-                if let ChannelRow::Channel { id, name, kind, .. } = row {
-                    if channel_kind::is_text(kind) && allow('#') {
-                        let unread = self.store.is_unread(id);
-                        let mentions = self.store.mentions(id);
-                        let is_recent = recent_channels.contains(&id);
-                        // When query is empty and no prefix, prioritize unread + recent channels.
-                        if q.is_empty() && mode.is_none() && !unread && mentions == 0 && !is_recent {
-                            continue;
+            for cid in &g.channels {
+                let Some(c) = self.store.channels.get(cid) else { continue };
+                if c.flags & discord::model::Channel::FLAG_OBFUSCATED != 0 {
+                    continue;
+                }
+                let id = c.id;
+                let kind = c.kind;
+                let name = c.name.as_deref().unwrap_or("");
+                if name.is_empty() {
+                    continue;
+                }
+                if channel_kind::is_text(kind) && allow('#') {
+                    let unread = self.store.is_unread(id);
+                    let mentions = self.store.mentions(id);
+                    let is_recent = recent_channels.contains(&id);
+                    // When query is empty and no prefix, prioritize unread + recent channels.
+                    if q.is_empty() && mode.is_none() && !unread && mentions == 0 && !is_recent {
+                        continue;
+                    }
+                    let base = switcher_fuzzy_score(name, &q).or_else(|| {
+                        if q.is_empty() {
+                            None
+                        } else {
+                            let combined = format!("{name} {}", g.guild.name);
+                            switcher_fuzzy_score(&combined, &q).map(|s| s - 80)
                         }
-                        let combined = format!("{name} {}", g.guild.name);
-                        let base = switcher_fuzzy_score(&name, &q)
-                            .max(switcher_fuzzy_score(&combined, &q).map(|s| s - 80));
-                        if let Some(mut score) = base {
-                            if mentions > 0 {
-                                score += 260;
-                            } else if unread {
-                                score += 160;
-                            }
-                            if is_recent {
-                                score += 110;
-                            }
-                            items.push(SwitchItem {
-                                label: name,
-                                sub: g.guild.name.clone(),
-                                avatar: None,
-                                icon: SwitchIcon::TextChannel,
-                                unread,
-                                mentions,
-                                section: if unread || mentions > 0 { "UNREAD" } else if is_recent { "PREVIOUS CHANNELS" } else { "TEXT CHANNELS" },
-                                score,
-                                target: SwitchTo::Channel(id),
-                            });
+                    });
+                    if let Some(mut score) = base {
+                        if mentions > 0 {
+                            score += 260;
+                        } else if unread {
+                            score += 160;
                         }
-                    } else if channel_kind::is_voice(kind) && allow('!') {
-                        if q.is_empty() && mode.is_none() {
-                            continue;
+                        if is_recent {
+                            score += 110;
                         }
-                        let combined = format!("{name} {}", g.guild.name);
-                        let base = switcher_fuzzy_score(&name, &q)
-                            .max(switcher_fuzzy_score(&combined, &q).map(|s| s - 80));
-                        if let Some(score) = base {
-                            let count = self.store.voice.get(&id).map(|v| v.len()).unwrap_or(0);
-                            let sub = if count > 0 {
-                                format!("{} · {} in voice", g.guild.name, count)
-                            } else {
-                                format!("{} · Voice", g.guild.name)
-                            };
-                            items.push(SwitchItem {
-                                label: name,
-                                sub,
-                                avatar: None,
-                                icon: SwitchIcon::VoiceChannel,
-                                unread: false,
-                                mentions: 0,
-                                section: "VOICE CHANNELS",
-                                score: score - 15,
-                                target: SwitchTo::Voice(id),
-                            });
+                        items.push(SwitchItem {
+                            label: name.to_string(),
+                            sub: g.guild.name.clone(),
+                            avatar: None,
+                            icon: SwitchIcon::TextChannel,
+                            unread,
+                            mentions,
+                            section: if unread || mentions > 0 { "UNREAD" } else if is_recent { "PREVIOUS CHANNELS" } else { "TEXT CHANNELS" },
+                            score,
+                            target: SwitchTo::Channel(id),
+                        });
+                    }
+                } else if channel_kind::is_voice(kind) && allow('!') {
+                    if q.is_empty() && mode.is_none() {
+                        continue;
+                    }
+                    let base = switcher_fuzzy_score(name, &q).or_else(|| {
+                        if q.is_empty() {
+                            None
+                        } else {
+                            let combined = format!("{name} {}", g.guild.name);
+                            switcher_fuzzy_score(&combined, &q).map(|s| s - 80)
                         }
+                    });
+                    if let Some(score) = base {
+                        let count = self.store.voice.get(&id).map(|v| v.len()).unwrap_or(0);
+                        let sub = if count > 0 {
+                            format!("{} · {} in voice", g.guild.name, count)
+                        } else {
+                            format!("{} · Voice", g.guild.name)
+                        };
+                        items.push(SwitchItem {
+                            label: name.to_string(),
+                            sub,
+                            avatar: None,
+                            icon: SwitchIcon::VoiceChannel,
+                            unread: false,
+                            mentions: 0,
+                            section: "VOICE CHANNELS",
+                            score: score - 15,
+                            target: SwitchTo::Voice(id),
+                        });
                     }
                 }
             }
@@ -4151,7 +4168,7 @@ impl RustCord {
             }
         }
 
-        items.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.label.to_lowercase().cmp(&b.label.to_lowercase())));
+        items.sort_by(|a, b| b.score.cmp(&a.score).then_with(|| a.label.cmp(&b.label)));
         items.truncate(40);
 
         // Track keyboard selection index across frames (reset to 0 when query changes).

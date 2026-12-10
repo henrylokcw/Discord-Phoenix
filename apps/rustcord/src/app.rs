@@ -1121,9 +1121,19 @@ impl RustCord {
     pub fn restart(&mut self, ctx: &egui::Context) {
         if let Some(exe) = self.updater.as_ref().map(|u| u.exe()).or_else(|| std::env::current_exe().ok()) {
             let args: Vec<String> = std::env::args().skip(1).filter(|a| crate::deeplink::parse_url(a).is_none()).collect();
-            let mut cmd = std::process::Command::new(exe);
-            cmd.args(args).env_remove("RUSTCORD_KEEP_OTHERS");
-            match cmd.spawn() {
+            let launched = if let Some(bundle) = crate::updater::macos_app_bundle(&exe) {
+                let mut cmd = std::process::Command::new("open");
+                cmd.arg("-n").arg(&bundle);
+                if !args.is_empty() {
+                    cmd.arg("--args").args(&args);
+                }
+                cmd.spawn()
+            } else {
+                let mut cmd = std::process::Command::new(exe);
+                cmd.args(args).env_remove("RUSTCORD_KEEP_OTHERS");
+                cmd.spawn()
+            };
+            match launched {
                 Ok(_) => log::info!("tray: restarting"),
                 Err(e) => log::warn!("tray: couldn't restart: {e}"),
             }

@@ -342,8 +342,12 @@ impl RustCord {
                         if self.settings_open {
                             self.close_settings(ctx);
                         }
+                        // Compute pass BEFORE taking `ctx.data_mut`'s write lock:
+                        // `cumulative_pass_nr()` acquires a read lock on the same
+                        // `ContextImpl` RwLock, which would deadlock on the UI thread.
+                        let pass = ctx.cumulative_pass_nr();
                         ctx.data_mut(|d| {
-                            d.insert_temp(egui::Id::new("switcher_opened"), ctx.cumulative_pass_nr());
+                            d.insert_temp(egui::Id::new("switcher_opened"), pass);
                             d.insert_temp(egui::Id::new("switcher_sel"), 0usize);
                         });
                         self.switcher = Some(String::new());

@@ -3406,11 +3406,9 @@ impl RustCord {
             }
             return;
         };
-        if cfg!(windows) {
-            let desc = "Checks GitHub for newer releases a minute after Discord (Phoenix) starts and every 6 hours, then lets you click Update here.";
-            if let Some(on) = toggle_row(ui, t, "Check for updates automatically", desc, updater.auto_check()) {
-                updater.set_auto_check(on);
-            }
+        let desc = "Checks GitHub for newer releases a minute after Discord (Phoenix) starts and every 6 hours, then lets you click Update here.";
+        if let Some(on) = toggle_row(ui, t, "Check for updates automatically", desc, updater.auto_check()) {
+            updater.set_auto_check(on);
         }
         let status = updater.status();
         let (title, desc) = update_status(&status);
