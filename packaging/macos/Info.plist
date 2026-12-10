@@ -1,19 +1,19 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<!-- RustCord.app's description; package.sh fills in @VERSION@. The identifier
-     matches the folders RustCord keeps its settings and cache in. -->
+<!-- Discord (Phoenix).app's description; package.sh fills in @VERSION@. The identifier
+     matches the folders Discord (Phoenix) keeps its settings and cache in. -->
 <plist version="1.0">
 <dict>
     <key>CFBundleName</key>
-    <string>RustCord</string>
+    <string>Discord (Phoenix)</string>
     <key>CFBundleDisplayName</key>
-    <string>RustCord</string>
+    <string>Discord (Phoenix)</string>
     <key>CFBundleIdentifier</key>
-    <string>dev.RustCord.RustCord</string>
+    <string>dev.DiscordPhoenix.DiscordPhoenix</string>
     <key>CFBundleExecutable</key>
-    <string>rustcord</string>
+    <string>discord-phoenix</string>
     <key>CFBundleIconFile</key>
-    <string>RustCord</string>
+    <string>DiscordPhoenix</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleInfoDictionaryVersion</key>
@@ -30,8 +30,19 @@
     <true/>
     <key>NSSupportsAutomaticGraphicsSwitching</key>
     <true/>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleURLName</key>
+            <string>dev.DiscordPhoenix.DiscordPhoenix</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>discord</string>
+            </array>
+        </dict>
+    </array>
     <!-- Without it macOS ends the app the moment a call opens the microphone. -->
     <key>NSMicrophoneUsageDescription</key>
-    <string>RustCord uses your microphone in voice calls.</string>
+    <string>Discord (Phoenix) uses your microphone in voice calls.</string>
 </dict>
 </plist>

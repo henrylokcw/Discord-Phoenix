@@ -3888,6 +3888,9 @@ impl eframe::App for RustCord {
         if self.zoom_unsaved.take().is_some() {
             self.save_prefs();
         }
+        if !self.window_hidden && self.hwnd != 0 {
+            crate::tray::animate_close(self.hwnd);
+        }
     }
 
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {

@@ -31,7 +31,7 @@ pub enum TrayAction {
 }
 
 #[cfg(windows)]
-pub use win::{ask_others_to_quit, bring_to_front, from_tray, install_snap_layout, is_foreground, max_button_hovered, notify, others_running, remove, round_corners, set_badge, set_max_button_rect, set_window_icons, start, system_animations, system_high_contrast, system_light_theme, take_keyboard_focus, to_tray};
+pub use win::{animate_close, ask_others_to_quit, bring_to_front, from_tray, install_snap_layout, is_foreground, max_button_hovered, notify, others_running, remove, round_corners, set_badge, set_max_button_rect, set_window_icons, start, system_animations, system_high_contrast, system_light_theme, take_keyboard_focus, to_tray};
 #[cfg(target_os = "linux")]
 pub use linux::{remove, start};
 
@@ -47,6 +47,8 @@ pub fn round_corners(_: isize) {}
 pub fn to_tray(_: isize) {}
 #[cfg(not(windows))]
 pub fn from_tray(_: isize) {}
+#[cfg(not(windows))]
+pub fn animate_close(_: isize) {}
 #[cfg(not(windows))]
 pub fn bring_to_front(_: isize) {}
 #[cfg(not(windows))]
@@ -259,6 +261,12 @@ mod win {
     static QUIT: AtomicIsize = AtomicIsize::new(0);
     /// The window's extended style from before it went to the tray.
     static EX_STYLE: AtomicIsize = AtomicIsize::new(0);
+    /// Timer ID used to finalize tray minimization after DWM's close animation finishes.
+    const TRAY_TIMER_ID: usize = 0x5048_5452;
+    const TRAY_CLOSE_ANIM_MS: u32 = 240;
+    static TRAY_PENDING: AtomicBool = AtomicBool::new(false);
+    static TRAY_TOOLWINDOW: AtomicBool = AtomicBool::new(false);
+    static TRAY_MAXIMIZED: AtomicBool = AtomicBool::new(false);
     /// Subclassed window procedure for Windows 11 Snap Layouts (`HTMAXBUTTON`).
     static ORIG_WNDPROC: AtomicIsize = AtomicIsize::new(0);
     static SNAP_CTX: OnceLock<eframe::egui::Context> = OnceLock::new();
@@ -525,43 +533,115 @@ mod win {
         }
     }
 
-    /// "Minimize RustCord to System Tray": the window leaves the taskbar and
-    /// Alt+Tab (it becomes a tool window) and is minimized. It isn't hidden:
-    /// Windows sends a hidden window no paint messages, and RustCord's frames
-    /// run on those, so it would stop handling anything (its connection, the
-    /// tray's own menu) until it came back. The taskbar only looks at the
-    /// style when a window is shown, hence hiding it for that moment.
-    pub fn to_tray(hwnd: isize) {
-        unsafe {
-            let h = hwnd as HWND;
-            let maximized = IsZoomed(h) != 0;
-            let ex = GetWindowLongW(h, GWL_EXSTYLE);
-            EX_STYLE.store(ex as isize, Ordering::Relaxed);
-            ShowWindow(h, SW_HIDE);
-            SetWindowLongW(h, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW as i32) & !(WS_EX_APPWINDOW as i32));
-            // Minimized off the screen, where Windows keeps minimized windows
-            // that are on the taskbar: one that isn't would otherwise sit as
-            // a small bar above the taskbar.
-            let mut wp: WINDOWPLACEMENT = std::mem::zeroed();
-            wp.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
-            if GetWindowPlacement(h, &mut wp) == 0 {
-                ShowWindow(h, SW_SHOWMINNOACTIVE);
-                return;
-            }
+    /// Temporarily suppress DWM transition animations and cloak the window
+    /// around internal style/placement swaps so only genuine show/hide actions
+    /// play Windows' built-in animations.
+    unsafe fn set_dwm_silent(h: HWND, silent: bool) {
+        use windows_sys::Win32::Graphics::Dwm::{DwmSetWindowAttribute, DWMWA_CLOAK, DWMWA_TRANSITIONS_FORCEDISABLED};
+        let on: i32 = i32::from(silent);
+        DwmSetWindowAttribute(h, DWMWA_TRANSITIONS_FORCEDISABLED as u32, &on as *const _ as *const core::ffi::c_void, 4);
+        DwmSetWindowAttribute(h, DWMWA_CLOAK as u32, &on as *const _ as *const core::ffi::c_void, 4);
+    }
+
+    /// Complete the move to the tray (tool-window style + off-screen minimized)
+    /// once Windows' native close animation has finished.
+    unsafe fn finalize_to_tray(h: HWND) {
+        let ex = EX_STYLE.load(Ordering::Relaxed) as i32;
+        let maximized = TRAY_MAXIMIZED.load(Ordering::Relaxed);
+        TRAY_PENDING.store(false, Ordering::Release);
+        TRAY_TOOLWINDOW.store(true, Ordering::Release);
+        set_dwm_silent(h, true);
+        SetWindowLongW(h, GWL_EXSTYLE, (ex | WS_EX_TOOLWINDOW as i32) & !(WS_EX_APPWINDOW as i32));
+        // Minimized off the screen, where Windows keeps minimized windows
+        // that are on the taskbar: one that isn't would otherwise sit as
+        // a small bar above the taskbar.
+        let mut wp: WINDOWPLACEMENT = std::mem::zeroed();
+        wp.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+        if GetWindowPlacement(h, &mut wp) == 0 {
+            ShowWindow(h, SW_SHOWMINNOACTIVE);
+        } else {
             wp.showCmd = SW_SHOWMINNOACTIVE as u32;
             wp.flags = WPF_SETMINPOSITION | if maximized { WPF_RESTORETOMAXIMIZED } else { 0 };
             wp.ptMinPosition = POINT { x: -32000, y: -32000 };
             SetWindowPlacement(h, &wp);
         }
+        set_dwm_silent(h, false);
+        if let Some(ctx) = SNAP_CTX.get() {
+            ctx.request_repaint();
+        }
     }
 
-    /// Back from the tray: on the taskbar again, as it was (maximized or not).
-    pub fn from_tray(hwnd: isize) {
+    /// "Minimize Discord (Phoenix) to System Tray": hide the window first while
+    /// it still has its normal app-window style so Windows DWM plays its
+    /// built-in system window close animation, then quietly move it to an
+    /// off-screen minimized tool window so frames keep pumping in the
+    /// background without a taskbar button or Alt+Tab entry.
+    pub fn to_tray(hwnd: isize) {
+        if hwnd == 0 {
+            return;
+        }
         unsafe {
             let h = hwnd as HWND;
+            KillTimer(h, TRAY_TIMER_ID);
+            if !TRAY_TOOLWINDOW.load(Ordering::Acquire) {
+                let ex = GetWindowLongW(h, GWL_EXSTYLE);
+                EX_STYLE.store(ex as isize, Ordering::Relaxed);
+            }
+            let maximized = IsZoomed(h) != 0;
+            TRAY_MAXIMIZED.store(maximized, Ordering::Relaxed);
+            let visible_on_screen = IsWindowVisible(h) != 0 && IsIconic(h) == 0;
+            set_dwm_silent(h, false);
             ShowWindow(h, SW_HIDE);
-            SetWindowLongW(h, GWL_EXSTYLE, EX_STYLE.load(Ordering::Relaxed) as i32);
-            ShowWindow(h, SW_RESTORE);
+            if visible_on_screen && system_animations() && ORIG_WNDPROC.load(Ordering::Relaxed) != 0 {
+                TRAY_PENDING.store(true, Ordering::Release);
+                SetTimer(h, TRAY_TIMER_ID, TRAY_CLOSE_ANIM_MS, None);
+            } else {
+                finalize_to_tray(h);
+            }
+        }
+    }
+
+    /// Back from the tray: on the taskbar again, as it was (maximized or not),
+    /// playing Windows' built-in open/restore animation cleanly.
+    pub fn from_tray(hwnd: isize) {
+        if hwnd == 0 {
+            return;
+        }
+        unsafe {
+            let h = hwnd as HWND;
+            KillTimer(h, TRAY_TIMER_ID);
+            TRAY_PENDING.store(false, Ordering::Release);
+            if TRAY_TOOLWINDOW.swap(false, Ordering::AcqRel) {
+                set_dwm_silent(h, true);
+                ShowWindow(h, SW_HIDE);
+                SetWindowLongW(h, GWL_EXSTYLE, EX_STYLE.load(Ordering::Relaxed) as i32);
+                set_dwm_silent(h, false);
+                ShowWindow(h, SW_RESTORE);
+            } else {
+                set_dwm_silent(h, false);
+                ShowWindow(h, if TRAY_MAXIMIZED.load(Ordering::Relaxed) { SW_SHOWMAXIMIZED } else { SW_SHOW });
+            }
+        }
+    }
+
+    /// Play Windows' built-in system window close animation before eframe
+    /// tears down the OpenGL context and destroys the window on full quit.
+    pub fn animate_close(hwnd: isize) {
+        if hwnd == 0 {
+            return;
+        }
+        unsafe {
+            let h = hwnd as HWND;
+            KillTimer(h, TRAY_TIMER_ID);
+            TRAY_PENDING.store(false, Ordering::Release);
+            if IsWindowVisible(h) == 0 || IsIconic(h) != 0 {
+                return;
+            }
+            set_dwm_silent(h, false);
+            ShowWindow(h, SW_HIDE);
+            if system_animations() {
+                std::thread::sleep(std::time::Duration::from_millis(200));
+            }
         }
     }
 
@@ -700,7 +780,16 @@ mod win {
                 0
             }
             WM_NCLBUTTONDBLCLK if wparam == HTMAXBUTTON as WPARAM => 0,
+            WM_TIMER if wparam == TRAY_TIMER_ID => {
+                KillTimer(hwnd, TRAY_TIMER_ID);
+                if TRAY_PENDING.swap(false, Ordering::AcqRel) {
+                    finalize_to_tray(hwnd);
+                }
+                0
+            }
             WM_NCDESTROY => {
+                KillTimer(hwnd, TRAY_TIMER_ID);
+                TRAY_PENDING.store(false, Ordering::Release);
                 ORIG_WNDPROC.store(0, Ordering::Relaxed);
                 call_orig()
             }
