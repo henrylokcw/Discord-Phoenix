@@ -139,6 +139,7 @@ struct FriendRow {
 struct GameSnap {
     name: String,
     icon_url: Option<String>,
+    verified: bool,
     elapsed: String,
 }
 
@@ -461,7 +462,14 @@ fn paint_activity_card(
                         ui.painter().text(ir.center(), Align2::CENTER_CENTER, icon::GAME_CONTROLLER, icon_font(18.0), Color32::WHITE);
                     }
                     ui.vertical(|ui| {
-                        ui.label(RichText::new(&g.name).size(13.5).strong().color(Color32::WHITE));
+                        ui.horizontal(|ui| {
+                            ui.spacing_mut().item_spacing.x = 5.0;
+                            ui.label(RichText::new(&g.name).size(13.5).strong().color(Color32::WHITE));
+                            if g.verified {
+                                let (br, _) = ui.allocate_exact_size(vec2(15.0, 15.0), Sense::hover());
+                                crate::ui::games_settings::paint_verified_badge_at(ui, br);
+                            }
+                        });
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 4.0;
                             ui.label(RichText::new(icon::GAME_CONTROLLER).font(icon_font(11.0)).color(SPEAKING_GREEN));
@@ -619,6 +627,7 @@ impl RustCord {
         let game_snap = self.active_overlay_game().map(|g| GameSnap {
             name: g.name.clone(),
             icon_url: g.icon_url(),
+            verified: g.verified,
             elapsed: format_elapsed_mmss(g.start_ms),
         });
 

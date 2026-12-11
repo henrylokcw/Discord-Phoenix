@@ -12,7 +12,7 @@ mod expression;
 pub mod forum;
 mod friends;
 pub mod friend_nickname;
-mod games_settings;
+pub(crate) mod games_settings;
 pub mod guild_pages;
 pub mod boosts;
 pub mod interactions;
@@ -651,13 +651,17 @@ impl RustCord {
             .interact(info_rect, egui::Id::new("game_strip_info"), Sense::click())
             .on_hover_cursor(egui::CursorIcon::PointingHand);
         let p = ui.painter_at(info_rect);
-        p.text(
+        let name_rect = p.text(
             pos2(info_rect.left(), area.center().y - 8.0),
             Align2::LEFT_CENTER,
             &game.name,
             crate::style::medium(14.0),
             t.header_primary,
         );
+        if game.verified && name_rect.right() + 20.0 <= info_rect.right() {
+            let badge_r = Rect::from_center_size(pos2(name_rect.right() + 10.0, area.center().y - 8.0), vec2(15.0, 15.0));
+            games_settings::paint_verified_badge_at(ui, badge_r);
+        }
         let sub_text = if live { "Sharing Screen" } else { "Not Sharing" };
         let sub_color = if live {
             Color32::from_rgb(0x23, 0xa5, 0x5a)

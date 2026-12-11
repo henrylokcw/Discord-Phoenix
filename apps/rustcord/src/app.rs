@@ -1673,12 +1673,24 @@ impl RustCord {
                 let mut touched = false;
                 for g in &games {
                     let app_id = (!g.app_id.is_empty()).then(|| g.app_id.clone());
+                    // Seed `self.apps` immediately so profile / Active Now / Registered Games
+                    // show the official Discord game icon with zero extra API round-trip.
+                    if let (Some(id_u64), Some(icon)) = (g.app_id.parse::<u64>().ok(), g.icon.as_ref()) {
+                        let id = Id(id_u64);
+                        self.apps.entry(id).or_insert_with(|| discord::model::AppInfo {
+                            id,
+                            name: g.name.clone(),
+                            icon: Some(icon.clone()),
+                            cover_image: None,
+                            game_cover: None,
+                        });
+                    }
                     let already = self
                         .prefs
                         .registered_games
                         .iter()
-                        .any(|r| r.exe.eq_ignore_ascii_case(&g.exe));
-                    self.upsert_registered_game(g.exe.clone(), g.name.clone(), app_id, g.verified, now);
+                        .any(|r| r.exe.eq_ignore_ascii_case(&g.exe) && r.icon.is_some() == g.icon.is_some());
+                    self.upsert_registered_game(g.exe.clone(), g.name.clone(), app_id, g.icon.clone(), g.verified, now);
                     if !already {
                         touched = true;
                     }

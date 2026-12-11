@@ -54,12 +54,44 @@ fn format_size(bytes: u64) -> String {
     }
 }
 
-/// Draw Discord's blurple verified-game checkmark badge.
-fn paint_verified_badge(ui: &mut Ui) {
-    let (r, resp) = ui.allocate_exact_size(vec2(16.0, 16.0), Sense::hover());
-    ui.painter().circle_filled(r.center(), 7.5, BRAND);
-    ui.painter().text(r.center(), Align2::CENTER_CENTER, icon::CHECK, icon_font(9.5), Color32::WHITE);
-    resp.on_hover_text("Verified game");
+/// Draw Discord's official scalloped blurple Verified Game badge.
+pub(crate) fn paint_verified_badge_at(ui: &Ui, rect: Rect) {
+    if let Some(src) = super::settings_icons::icon("verified-game", BRAND) {
+        egui::Image::new(src).paint_at(ui, rect);
+    } else {
+        ui.painter().circle_filled(rect.center(), rect.width() * 0.46, BRAND);
+    }
+    ui.painter().text(
+        rect.center() + vec2(0.0, 0.4),
+        Align2::CENTER_CENTER,
+        icon::CHECK,
+        icon_font(rect.width() * 0.56),
+        Color32::WHITE,
+    );
+}
+
+/// Allocate and draw Discord's official Verified Game badge with tooltip.
+pub(crate) fn paint_verified_badge(ui: &mut Ui) {
+    let (r, resp) = ui.allocate_exact_size(vec2(17.0, 17.0), Sense::hover());
+    paint_verified_badge_at(ui, r);
+    resp.on_hover_text("Verified game by Discord");
+}
+
+/// Draw a game's official Discord icon (rounded square), falling back to a
+/// crisp gamepad tile when a custom/unverified game has no CDN icon.
+pub(crate) fn paint_game_icon(ui: &Ui, rect: Rect, icon_url: Option<String>, rounding: f32) {
+    if let Some(url) = icon_url {
+        egui::Image::new(url).texture_options(super::SMOOTH).rounding(rounding).paint_at(ui, rect);
+    } else {
+        ui.painter().rect_filled(rect, rounding, overlay(0.12));
+        ui.painter().text(
+            rect.center(),
+            Align2::CENTER_CENTER,
+            icon::GAME_CONTROLLER,
+            icon_font(rect.width() * 0.52),
+            Color32::from_rgb(205, 209, 218),
+        );
+    }
 }
 
 /// Thin horizontal rule inside a settings page.
@@ -271,14 +303,23 @@ impl RustCord {
                 .show(ui, |ui| {
                     ui.set_width(ui.available_width());
                     ui.horizontal(|ui| {
+                        let (icon_r, _) = ui.allocate_exact_size(vec2(40.0, 40.0), Sense::hover());
+                        paint_game_icon(ui, icon_r, active.icon_url(), 8.0);
+                        ui.add_space(6.0);
                         ui.vertical(|ui| {
                             ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 6.0;
                                 ui.label(RichText::new(&active.name).font(crate::style::medium(16.0)).color(t.header_primary));
                                 if active.verified {
                                     paint_verified_badge(ui);
                                 }
                             });
-                            ui.label(RichText::new(format!("{elapsed} · {}", active.exe)).size(13.0).color(t.text_muted));
+                            let sub = if active.verified {
+                                format!("{elapsed} · Verified game")
+                            } else {
+                                format!("{elapsed} · {}", active.exe)
+                            };
+                            ui.label(RichText::new(sub).size(13.0).color(t.text_muted));
                         });
                         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                             let add_btn = ui
@@ -373,7 +414,7 @@ impl RustCord {
                                 let exe = if custom_exe.trim().is_empty() { picked.exe.clone() } else { crate::game_detect::normalize_path(&custom_exe) };
                                 let name = if custom_name.trim().is_empty() { picked.title.clone() } else { custom_name.trim().to_string() };
                                 if !exe.is_empty() && !name.is_empty() {
-                                    self.upsert_registered_game(exe, name, None, false, now_secs());
+                                    self.upsert_registered_game(exe, name, None, None, false, now_secs());
                                     save_needed = true;
                                     picker_open = false;
                                     custom_name.clear();
@@ -391,7 +432,7 @@ impl RustCord {
                             .on_hover_cursor(egui::CursorIcon::PointingHand);
                         if add_manual.clicked() && !custom_name.trim().is_empty() && !custom_exe.trim().is_empty() {
                             let exe = crate::game_detect::normalize_path(&custom_exe);
-                            self.upsert_registered_game(exe, custom_name.trim().to_string(), None, false, now_secs());
+                            self.upsert_registered_game(exe, custom_name.trim().to_string(), None, None, false, now_secs());
                             save_needed = true;
                             picker_open = false;
                             custom_name.clear();
@@ -452,10 +493,21 @@ impl RustCord {
                     ui.painter().hline(ui.max_rect().x_range(), y, Stroke::new(1.0_f32, t.border_subtle));
                     ui.add_space(12.0);
                 }
+                let fallback_icon_url = self.prefs.registered_games[idx].icon_url().or_else(|| {
+                    self.prefs.registered_games[idx]
+                        .app_id
+                        .as_deref()
+                        .and_then(|s| s.parse::<u64>().ok())
+                        .and_then(|id| self.apps.get(&discord::model::Id(id)))
+                        .and_then(|a| a.icon_url())
+                });
                 let game = &mut self.prefs.registered_games[idx];
                 let is_playing = active_exes.contains(&game.exe.to_ascii_lowercase());
 
                 ui.horizontal(|ui| {
+                    let (icon_r, _) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::hover());
+                    paint_game_icon(ui, icon_r, fallback_icon_url, 6.0);
+                    ui.add_space(6.0);
                     ui.vertical(|ui| {
                         ui.horizontal(|ui| {
                             ui.spacing_mut().item_spacing.x = 6.0;
@@ -1300,6 +1352,7 @@ impl RustCord {
         exe: String,
         name: String,
         app_id: Option<String>,
+        icon: Option<String>,
         verified: bool,
         last_played_secs: u64,
     ) {
@@ -1315,6 +1368,9 @@ impl RustCord {
             if app_id.is_some() {
                 existing.app_id = app_id;
             }
+            if icon.is_some() {
+                existing.icon = icon;
+            }
             existing.verified |= verified;
             if last_played_secs > existing.last_played_secs {
                 existing.last_played_secs = last_played_secs;
@@ -1324,6 +1380,7 @@ impl RustCord {
                 exe,
                 name,
                 app_id,
+                icon,
                 verified,
                 last_played_secs,
                 enabled: true,

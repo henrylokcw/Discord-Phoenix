@@ -198,9 +198,8 @@ jobs:
           ## Discord (Phoenix) $tag
 
           ### Changes
-          - **Official Discord Voice Connected Panel & Detected Game Activity Strip:** Updated the bottom-left Voice Connected card to match official Discord 2026 (rounded signal-icon box beside stacked channel/server lines, 4-button row with slashed Camera, Share Screen, Activities/Overlay, and Soundboard), and added the detected-game activity strip right above it displaying the game's real Discord icon, title, sharing status, and quick Stream button.
-          - **Official Discord Overlay v3 & In-Game Widgets (SHIFT + ~):** Pressing **SHIFT + ~** (or clicking **Open In-Game Widgets** in **Settings → Game Overlay**) opens a full-screen translucent Discord Overlay v3 layout canvas with the top-right toolbar (**Widgets** menu, **Hide All**, **Reset Default Layout**, **Settings**, **Close**) and 6 independent draggable, pinnable widgets (**Quick Actions**, **Notifications**, **Voice**, **Activity**, **Video**, **Streams**). When locked, only pinned widgets stay visible in-game as compact click-through floating HUDs.
-          - **Synced Game Overlay Settings:** Added per-widget **Pin** controls, **Open In-Game Widgets**, **Hide All**, and **Reset Default Layout** directly inside **Settings → Games & Apps → Game Overlay**.
+          - **Official Discord Game Icons Everywhere:** Fixed parsing of Discord's \`icon_hash\` field from \`/applications/detectable\` and persisted icons on Registered Games (and seeded app icon cache immediately), so real game icons (Minecraft grass block, TF2, ROBLOX, Geometry Dash, CS2, etc.) now appear in the bottom-left Detected Game strip, **Settings → Registered Games** (**Current Game** & **Added Games**), **Game Overlay** (**Activity** & **Notifications** widgets), and profiles.
+          - **Official Discord Verified Game Badge:** Upgraded the verified game badge to Discord's scalloped blurple checkmark badge and displayed it next to verified games in **Current Game**, **Added Games**, the bottom-left **Detected Game** strip, and the **Game Overlay Activity** widget.
 
           ### Downloads
           - **Windows (x64):** \`discord-phoenix.exe\` — run directly, no admin required.

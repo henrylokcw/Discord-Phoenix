@@ -1600,7 +1600,7 @@ dependencies = [
 
 [[package]]
 name = "discord"
-version = "0.4.52"
+version = "0.4.53"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -5531,7 +5531,7 @@ dependencies = [
 
 [[package]]
 name = "rustcord"
-version = "0.4.52"
+version = "0.4.53"
 dependencies = [
  "arboard",
  "base64 0.22.1",
@@ -5577,7 +5577,7 @@ dependencies = [
 
 [[package]]
 name = "rustcord-setup"
-version = "0.4.52"
+version = "0.4.53"
 dependencies = [
  "embed-resource",
  "flate2",

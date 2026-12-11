@@ -92,7 +92,7 @@ pub fn set_custom_games(rules: Vec<CustomGameRule>) {
 struct RawDetectable {
     id: String,
     name: String,
-    #[serde(default)]
+    #[serde(default, alias = "icon_hash")]
     icon: Option<String>,
     #[serde(default)]
     executables: Vec<RawExecutable>,

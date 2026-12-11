@@ -502,10 +502,20 @@ pub struct RegisteredGame {
     pub exe: String,
     pub name: String,
     pub app_id: Option<String>,
+    /// Discord CDN icon hash from `/applications/detectable`.
+    pub icon: Option<String>,
     pub verified: bool,
     pub last_played_secs: u64,
     pub enabled: bool,
     pub overlay_enabled: bool,
+}
+
+impl RegisteredGame {
+    pub fn icon_url(&self) -> Option<String> {
+        let app_id = self.app_id.as_deref().filter(|s| !s.is_empty())?;
+        let hash = self.icon.as_deref().filter(|s| !s.is_empty())?;
+        Some(format!("https://cdn.discordapp.com/app-icons/{app_id}/{hash}.png?size=64"))
+    }
 }
 
 impl Default for RegisteredGame {
@@ -514,6 +524,7 @@ impl Default for RegisteredGame {
             exe: String::new(),
             name: String::new(),
             app_id: None,
+            icon: None,
             verified: false,
             last_played_secs: 0,
             enabled: true,
